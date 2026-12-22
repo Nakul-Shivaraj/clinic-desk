@@ -1,0 +1,128 @@
+/* Calm, readable front-desk UI. Marigold accent for the "Sunrise" clinic. */
+:root {
+  --ink: #1d2b3a;
+  --ink-soft: #52606d;
+  --paper: #ffffff;
+  --surface: #f2f4f6;
+  --line: #d6dce2;
+  --accent: #a85d00;      /* marigold, dark enough for white text */
+  --accent-ink: #ffffff;
+  --danger: #b3261e;
+  --danger-bg: #fdf0ee;
+  --ok: #2e7d4f;
+  --focus: #1f6feb;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #e6ebf0;
+    --ink-soft: #a3b0bd;
+    --paper: #151b22;
+    --surface: #1d252e;
+    --line: #2f3a46;
+    --accent: #f0a63a;
+    --accent-ink: #1a1206;
+    --danger: #ff8a80;
+    --danger-bg: #2c1a19;
+    --ok: #7fd1a0;
+    --focus: #79b8ff;
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 16px/1.5 system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+}
+h1 { font-size: 1.75rem; margin: 0 0 1rem; }
+h2 { font-size: 1.2rem; margin: 2rem 0 0.75rem; }
+h3 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+a { color: inherit; text-underline-offset: 2px; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+code { background: var(--surface); padding: 0 0.3em; border-radius: 3px; }
+
+.narrow { max-width: 26rem; margin: 4rem auto; padding: 0 1rem; }
+.fine-print, .hint, small { color: var(--ink-soft); font-size: 0.9rem; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+/* Top bar */
+.topbar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.5rem;
+  padding: 0.75rem 1.25rem; border-bottom: 3px solid var(--accent); background: var(--surface);
+}
+.topbar nav { display: flex; gap: 1rem; flex: 1; }
+.topbar nav a { text-decoration: none; font-weight: 500; }
+.topbar nav a:hover { text-decoration: underline; }
+.who { color: var(--ink-soft); }
+.role-tag {
+  display: inline-block; font-size: 0.8rem; padding: 0 0.45em; margin-left: 0.25em;
+  border: 1px solid var(--line); border-radius: 3px; color: var(--ink-soft);
+}
+.page { max-width: 72rem; margin: 0 auto; padding: 1rem 1.25rem 4rem; }
+
+/* Buttons and forms */
+button {
+  font: inherit; cursor: pointer; border-radius: 4px; padding: 0.4rem 0.9rem;
+  background: var(--accent); color: var(--accent-ink); border: 1px solid var(--accent); font-weight: 600;
+}
+button.quiet { background: transparent; color: var(--ink); border-color: var(--line); font-weight: 500; }
+button.danger { background: transparent; color: var(--danger); border-color: currentColor; font-weight: 500; }
+button:disabled { opacity: 0.6; cursor: wait; }
+.form { display: grid; gap: 0.75rem; max-width: 32rem; margin: 0.75rem 0; }
+.form.compact { gap: 0.5rem; }
+label { display: grid; gap: 0.2rem; font-size: 0.92rem; color: var(--ink-soft); }
+input, select, textarea {
+  font: inherit; color: var(--ink); background: var(--paper);
+  border: 1px solid var(--line); border-radius: 4px; padding: 0.4rem 0.5rem;
+}
+textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
+.form-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+.msg-ok { color: var(--ok); }
+.msg-error { color: var(--danger); margin-left: 0.5rem; }
+details { margin: 1rem 0; }
+summary { cursor: pointer; font-weight: 600; }
+
+/* Day picker */
+.day-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-top: 1rem; }
+.day-picker a[aria-current] { font-weight: 700; }
+.day-picker form { display: flex; gap: 0.4rem; }
+.day-title { flex-basis: 100%; margin: 0.5rem 0 0; }
+.filter { display: flex; align-items: end; gap: 0.75rem; margin: 0.75rem 0; flex-wrap: wrap; }
+.count { color: var(--ink-soft); margin-left: auto; }
+
+/* Tables */
+.table-wrap { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid var(--line); vertical-align: middle; }
+th { font-size: 0.85rem; color: var(--ink-soft); font-weight: 600; }
+.num { font-variant-numeric: tabular-nums; white-space: nowrap; }
+.row-cancelled td { color: var(--ink-soft); text-decoration: line-through; }
+.row-cancelled td:last-child, .row-cancelled .status { text-decoration: none; }
+.status-booked { color: var(--ok); font-weight: 600; }
+.status-cancelled { color: var(--ink-soft); }
+.empty { color: var(--ink-soft); padding: 1rem 0; }
+
+/* The one loud element: bookings that need a phone call */
+.alert-box {
+  border-left: 6px solid var(--danger); background: var(--danger-bg);
+  padding: 0.25rem 1rem 1rem; margin-top: 1.5rem;
+}
+.alert-box h2 { color: var(--danger); margin-top: 0.75rem; }
+
+/* Lists */
+.callbacks, .plain-list { list-style: none; padding: 0; margin: 0; }
+.callbacks li, .plain-list li {
+  display: flex; justify-content: space-between; gap: 1rem; align-items: center;
+  padding: 0.6rem 0; border-bottom: 1px solid var(--line);
+}
+.callbacks p { margin: 0.2rem 0; }
+
+/* Admin doctors */
+.doctor-grid { display: grid; gap: 1.5rem; grid-template-columns: repeat(auto-fit, minmax(17rem, 1fr)); }
+.doctor { border-top: 3px solid var(--accent); padding-top: 0.75rem; }
+.doctor.inactive { border-top-color: var(--line); opacity: 0.75; }
+
+@media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
