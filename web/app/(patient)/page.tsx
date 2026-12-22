@@ -16,6 +16,7 @@ export default async function Home() {
         </p>
         <nav className="actions" aria-label="What would you like to do?">
           <Link href="/book" className="button-link primary">Book an appointment</Link>
+          <Link href="/chat" className="button-link">Chat with us</Link>
           <Link href="/manage" className="button-link">Change or cancel a booking</Link>
           <Link href="/callback" className="button-link">Ask the clinic to call me</Link>
         </nav>

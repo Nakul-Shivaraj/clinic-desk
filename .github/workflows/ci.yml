@@ -10,7 +10,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
+  web:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     defaults:
@@ -74,3 +74,41 @@ jobs:
             web/playwright-report
             web/test-results
           retention-days: 7
+
+  agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: agent
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: agent_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      # Tests use a scripted fake AI: no Gemini key or quota needed.
+      AGENT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/agent_test
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+          cache-dependency-glob: agent/uv.lock
+
+      - name: Install (exact versions from uv.lock)
+        run: uv sync --locked
+
+      - name: Tests (safety checks, confirm flow, chat memory)
+        run: uv run pytest

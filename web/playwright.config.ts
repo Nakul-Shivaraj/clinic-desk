@@ -40,6 +40,7 @@ export default defineConfig({
     url: `http://localhost:${PORT}/login`,
     reuseExistingServer: false,
     timeout: 180_000,
-    env: { DATABASE_URL: testDb },
+    // AGENT_URL points nowhere, so chat tests see the "waking up" state.
+    env: { DATABASE_URL: testDb, AGENT_URL: "http://127.0.0.1:9", AGENT_API_KEY: "e2e-agent-key" },
   },
 });

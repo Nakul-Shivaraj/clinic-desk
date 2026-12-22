@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requestSource } from "@/lib/agent-auth";
 import { readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { createCallback, listOpenCallbacks } from "@/lib/services/callbacks";
@@ -15,6 +16,6 @@ const Body = z.object({
 
 export const POST = route(async (req) => {
   const body = await readJson(req, Body);
-  const row = await createCallback({ ...body, source: "button" });
+  const row = await createCallback({ ...body, source: requestSource(req) });
   return { ok: true, id: row.id };
 });

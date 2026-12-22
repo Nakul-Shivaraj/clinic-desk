@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { requestSource } from "@/lib/agent-auth";
 import { readJson, route } from "@/lib/api";
 import { doctorIdSchema, instantSchema } from "@/lib/public-schemas";
 import { bookAppointment, publicBookingView } from "@/lib/services/booking";
@@ -13,6 +14,6 @@ const Body = z.object({
 
 export const POST = route(async (req) => {
   const body = await readJson(req, Body);
-  const appt = await bookAppointment(body, { source: "button" });
+  const appt = await bookAppointment(body, { source: requestSource(req) });
   return publicBookingView(appt.id);
 });

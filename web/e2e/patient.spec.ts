@@ -101,3 +101,10 @@ test("call-back request shows on the reception list", async ({ page }) => {
   await expect(page.getByText("Callback Tester")).toBeVisible();
   await expect(page.getByText("Lost my booking code")).toBeVisible();
 });
+
+test("chat says it is waking up and points to the buttons when the AI is asleep", async ({ page }) => {
+  await page.goto("/chat");
+  await expect(page.getByText("Chat is waking up, buttons work now.")).toBeVisible();
+  await expect(page.getByRole("link", { name: "Book with buttons" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+});

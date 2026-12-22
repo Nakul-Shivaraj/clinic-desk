@@ -4,7 +4,7 @@ A free web front desk for small clinics: booking by buttons or AI chat, plus a s
 Demo only: all data is fake. No medical advice, ever.
 
 - `web/` Next.js + TypeScript app, Neon Postgres (Drizzle ORM). Holds ALL booking rules.
-- `agent/` FastAPI + LangGraph AI service (Step 3).
+- `agent/` FastAPI + LangGraph AI chat (Gemini). It only acts through the web API's booking routes.
 
 ## Run locally
 
@@ -34,3 +34,26 @@ Demo logins: admin@, reception@, anita@, vikram@, meera@sunrise.test, password f
 - Booking, reschedule, cancel (code + phone): `web/lib/services/booking.ts`
 - Max 3 upcoming bookings per phone (patients only): `web/lib/services/booking.ts`
 - Role checks: inside each service in `web/lib/services/`, tested in `web/tests/db/roles.test.ts` and `web/e2e/roles.spec.ts`
+
+## AI chat (agent/)
+
+How a message flows: browser → `web /api/chat` → `agent /chat` → LangGraph:
+
+1. **Safety gate (fixed code, before the AI):** emergency → "call 112"; self-harm → Tele-MANAS 14416 or 112, plus a staff call-back offer.
+2. **AI (Gemini)** answers using tools that call the web API. It can't invent slots.
+3. **Book / change / cancel:** the AI only proposes. Code shows the details and acts only after a clear "yes".
+4. **Medical advice:** refused by the prompt, with a code check on the AI's replies as a safety net.
+
+Chat memory is saved in Postgres, in its own `agent` schema. If the main Gemini model is busy or out of free quota, a second model is tried automatically.
+
+Run it locally:
+
+```
+cd agent
+copy .env.example .env      # fill in GOOGLE_API_KEY, AGENT_DATABASE_URL (Neon direct URL), AGENT_API_KEY
+uv sync
+uv run pytest
+uv run uvicorn app.main:app --port 8000 --loop asyncio:SelectorEventLoop
+```
+
+In `web/.env.local` set `AGENT_URL="http://localhost:8000"` and the same `AGENT_API_KEY`, then restart the web app and open `/chat`.
