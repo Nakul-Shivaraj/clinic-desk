@@ -5,6 +5,7 @@ import { db } from "@/lib/db";
 import {
   bookAppointment,
   cancelAppointment,
+  findOpenDays,
   findOpenSlots,
   rescheduleAppointment,
 } from "@/lib/services/booking";
@@ -171,5 +172,45 @@ describe("leave added after bookings exist", () => {
     });
     const flagged = await listFlaggedAppointments(t.admin, NOW);
     expect(flagged.map((f) => f.id)).toEqual([early.id]);
+  });
+});
+
+describe("max 3 upcoming bookings per phone", () => {
+  const times = ["09:00", "09:15", "09:30", "09:45"];
+
+  it("4th booking from the same phone is refused", async () => {
+    for (const tm of times.slice(0, 3)) await book(t.doctors.anita.id, at(MON, tm));
+    expect(await statusOf(() => book(t.doctors.anita.id, at(MON, "09:45")))).toBe(409);
+  });
+
+  it("cancelling one frees a place", async () => {
+    const first = await book(t.doctors.anita.id, at(MON, "09:00"));
+    await book(t.doctors.anita.id, at(MON, "09:15"));
+    await book(t.doctors.anita.id, at(MON, "09:30"));
+    await cancelAppointment({ code: first.bookingCode, phone: "9845012345" }, { now: NOW });
+    expect(await statusOf(() => book(t.doctors.anita.id, at(MON, "09:45")))).toBe("no error");
+  });
+
+  it("holds even when 4 requests arrive at once", async () => {
+    const results = await Promise.allSettled(times.map((tm) => book(t.doctors.anita.id, at(MON, tm))));
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(3);
+  });
+
+  it("staff can book more for the same phone", async () => {
+    for (const tm of times)
+      await bookAppointment(
+        { doctorId: t.doctors.anita.id, startsAt: at(MON, tm), patientName: "Walk In", patientPhone: "9845012345" },
+        { now: NOW, source: "staff" },
+      );
+  });
+});
+
+describe("open days", () => {
+  it("lists only days with open slots, within 30 days", async () => {
+    const days = await findOpenDays(t.doctors.meera.id, NOW);
+    expect(days.length).toBeGreaterThan(0);
+    expect(days.every((d) => d.openSlots === 12)).toBe(true); // Tue/Thu 4-8 pm, 20-min slots
+    expect(days[0].date).toBe(TUE);
+    expect(days.at(-1)!.date <= addDays(MON, 30)).toBe(true);
   });
 });

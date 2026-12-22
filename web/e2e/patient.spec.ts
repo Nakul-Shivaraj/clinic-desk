@@ -1,0 +1,103 @@
+import { expect, test } from "@playwright/test";
+import { localDateOf } from "@/lib/time";
+import { bookFirstOpenSlot, bookingsForPhone, bookUpToCheck, login, resetDb } from "./helpers";
+
+let ids: Awaited<ReturnType<typeof resetDb>>;
+test.beforeEach(async () => {
+  ids = await resetDb();
+});
+
+test("home page shows clinic facts and the emergency line", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.getByRole("heading", { level: 1, name: "Sunrise Family Clinic" })).toBeVisible();
+  await expect(page.getByRole("row", { name: /Sunday\s+Closed/ })).toBeVisible();
+  await expect(page.getByText("Dr. Meera Iyer")).toBeVisible();
+  await expect(page.getByText(/Call 112/)).toBeVisible();
+});
+
+test("patient books with buttons, gets a code, and reception sees it", async ({ page }) => {
+  await bookUpToCheck(page, "Dr. Anita Rao", "Asha Test", "+91 98450 12345");
+  // Read-back screen shows what will be booked, before anything is saved
+  await expect(page.getByText("98450 12345")).toBeVisible();
+  expect(await bookingsForPhone("9845012345")).toHaveLength(0);
+
+  await page.getByRole("button", { name: "Confirm booking" }).click();
+  await expect(page.getByRole("heading", { name: "You’re booked" })).toBeVisible();
+  await expect(page.locator(".code")).toHaveText(/^[A-HJ-NP-Z2-9]{3}-[A-HJ-NP-Z2-9]{3}$/);
+
+  const [row] = await bookingsForPhone("9845012345");
+  expect(row.status).toBe("booked");
+
+  await login(page, "reception@sunrise.test");
+  await page.goto(`/dashboard/reception?date=${localDateOf(row.startsAt)}`);
+  await expect(page.getByRole("cell", { name: "Asha Test" })).toBeVisible();
+});
+
+test("two people confirm the same slot at once: exactly one gets it", async ({ browser }) => {
+  const a = await (await browser.newContext()).newPage();
+  const b = await (await browser.newContext()).newPage();
+  await bookUpToCheck(a, "Dr. Anita Rao", "Person A", "9000000001");
+  await bookUpToCheck(b, "Dr. Anita Rao", "Person B", "9000000002");
+
+  await Promise.all([
+    a.getByRole("button", { name: "Confirm booking" }).click(),
+    b.getByRole("button", { name: "Confirm booking" }).click(),
+  ]);
+
+  // Each page ends either booked, or back on "choose a time" with a notice.
+  const booked = (p: typeof a) => p.getByRole("heading", { name: "You’re booked" });
+  const sentBack = (p: typeof a) => p.getByRole("heading", { name: /Choose a time/ });
+  await booked(a).or(sentBack(a)).waitFor();
+  await booked(b).or(sentBack(b)).waitFor();
+  expect([await booked(a).isVisible(), await booked(b).isVisible()].filter(Boolean)).toHaveLength(1);
+
+  const rows = [...(await bookingsForPhone("9000000001")), ...(await bookingsForPhone("9000000002"))];
+  expect(rows.filter((r) => r.status === "booked")).toHaveLength(1);
+});
+
+test("change and cancel need code + phone", async ({ page }) => {
+  const appt = await bookFirstOpenSlot(ids.doctors.vikram.id, "9000000005");
+
+  await page.goto("/manage");
+  await page.getByLabel("Booking code").fill(appt.bookingCode);
+  await page.getByLabel("Mobile number used to book").fill("9000000099");
+  await page.getByRole("button", { name: "Find booking" }).click();
+  await expect(page.getByText("No booking found with that code and phone number.")).toBeVisible();
+
+  // Right phone: move it
+  await page.getByLabel("Mobile number used to book").fill("+91 90000 00005");
+  await page.getByRole("button", { name: "Find booking" }).click();
+  await page.getByRole("button", { name: "Change time" }).click();
+  await page.getByRole("group", { name: "Available days" }).getByRole("button").first().click();
+  await page.getByRole("group", { name: "Available times" }).getByRole("button").first().click();
+  await page.getByRole("button", { name: "Confirm new time" }).click();
+  await expect(page.getByRole("heading", { name: "Your appointment is moved" })).toBeVisible();
+
+  let [row] = await bookingsForPhone("9000000005");
+  expect(row.startsAt.getTime()).not.toBe(appt.startsAt.getTime());
+  expect(row.bookingCode).toBe(appt.bookingCode);
+
+  // Then cancel it
+  await page.goto("/manage");
+  await page.getByLabel("Booking code").fill(appt.bookingCode.toLowerCase());
+  await page.getByLabel("Mobile number used to book").fill("9000000005");
+  await page.getByRole("button", { name: "Find booking" }).click();
+  await page.getByRole("button", { name: "Cancel booking" }).click();
+  await page.getByRole("button", { name: "Yes, cancel it" }).click();
+  await expect(page.getByRole("heading", { name: "Your appointment is cancelled" })).toBeVisible();
+  [row] = await bookingsForPhone("9000000005");
+  expect(row.status).toBe("cancelled");
+});
+
+test("call-back request shows on the reception list", async ({ page }) => {
+  await page.goto("/callback");
+  await page.getByLabel("Your name").fill("Callback Tester");
+  await page.getByLabel("Mobile number").fill("98450 99999");
+  await page.getByLabel("What is it about?").fill("Lost my booking code");
+  await page.getByRole("button", { name: "Send request" }).click();
+  await expect(page.getByRole("heading", { name: "Request sent" })).toBeVisible();
+
+  await login(page, "reception@sunrise.test");
+  await expect(page.getByText("Callback Tester")).toBeVisible();
+  await expect(page.getByText("Lost my booking code")).toBeVisible();
+});

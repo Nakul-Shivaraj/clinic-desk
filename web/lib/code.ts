@@ -1,12 +1,12 @@
-import { randomInt } from "node:crypto";
-
 // No 0/O or 1/I, so codes are easy to read aloud over the phone.
-const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+// Uses Web Crypto, so this file also works in the browser.
+const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"; // 32 letters
 const LENGTH = 6;
 
 export function generateBookingCode(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(LENGTH));
   let code = "";
-  for (let i = 0; i < LENGTH; i++) code += ALPHABET[randomInt(ALPHABET.length)];
+  for (const b of bytes) code += ALPHABET[b % 32]; // 256 % 32 == 0, so no bias
   return code;
 }
 

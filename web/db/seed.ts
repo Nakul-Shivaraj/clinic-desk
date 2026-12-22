@@ -48,11 +48,14 @@ async function main() {
   while (![2, 4].includes(weekdayOf(leaveDay))) leaveDay = addDays(leaveDay, 1);
   for (const slot of (await findOpenSlots(doctors.meera.id, leaveDay)).slice(0, 2)) {
     const [name, phone] = nextPatient();
-    await bookAppointment({ doctorId: doctors.meera.id, startsAt: slot.startsAt, patientName: name, patientPhone: phone });
+    await bookAppointment(
+      { doctorId: doctors.meera.id, startsAt: slot.startsAt, patientName: name, patientPhone: phone },
+      { source: "staff" },
+    );
     count++;
   }
   await db.insert(scheduleExceptions).values([
-    { date: leaveDay, doctorId: doctors.meera.id, kind: "closed", note: "Conference (demo)" },
+    { date: leaveDay, doctorId: doctors.meera.id, kind: "closed", note: "Conference" },
     { date: "2027-01-26", doctorId: null, kind: "closed", note: "Republic Day" },
   ]);
 

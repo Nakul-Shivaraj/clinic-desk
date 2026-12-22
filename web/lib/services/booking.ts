@@ -1,20 +1,24 @@
 // THE place for booking rules. Button flow, staff dashboard and (later) the
 // AI agent all go through these functions via the Next.js API.
-import { and, eq, gt, lt } from "drizzle-orm";
+import { and, count, eq, gt, lt, sql } from "drizzle-orm";
 import { appointments, doctors } from "@/db/schema";
 import { db, pgErrorCode, PG_EXCLUSION_VIOLATION, PG_UNIQUE_VIOLATION } from "@/lib/db";
 import { generateBookingCode, normalizeBookingCode } from "@/lib/code";
 import { badRequest, conflict, notFound } from "@/lib/errors";
 import { normalizeIndianMobile } from "@/lib/phone";
-import { buildSlots, effectiveWindows, type Slot } from "@/lib/slots";
-import { isValidDate, localDateOf, localToUtc } from "@/lib/time";
-import { loadDayRules } from "@/lib/services/schedule-rules";
+import { buildSlots, dayRulesFor, effectiveWindows, MAX_DAYS_AHEAD, type Slot } from "@/lib/slots";
+import { addDays, isValidDate, localDateOf, localToUtc, todayLocal } from "@/lib/time";
+import { loadScheduleData } from "@/lib/services/schedule-rules";
 
 type Source = "button" | "chat" | "staff";
+
+/** Patients (buttons or chat) can hold at most this many upcoming bookings per phone. Staff are not limited. */
+export const MAX_UPCOMING_PER_PHONE = 3;
 
 const SLOT_TAKEN = "Sorry, that time was just taken. Please pick another slot.";
 const NOT_OFFERED = "That time isn't an open slot. Please pick from the list of open slots.";
 const NO_MATCH = "No booking found with that code and phone number.";
+const TOO_MANY = `This phone number already has ${MAX_UPCOMING_PER_PHONE} upcoming bookings. Please cancel one first, or call the clinic.`;
 
 async function getDoctor(doctorId: number) {
   const [doc] = await db.select().from(doctors).where(eq(doctors.id, doctorId));
@@ -22,34 +26,45 @@ async function getDoctor(doctorId: number) {
   return doc;
 }
 
-/** Open slots for one doctor on one local date. Never returns past or >30-day slots. */
-export async function findOpenSlots(
-  doctorId: number,
-  date: string,
-  now = new Date(),
-): Promise<Slot[]> {
-  if (!isValidDate(date)) throw badRequest("Date must look like 2026-12-21.");
+/** Open slots per local date, for every date in [from, to]. Loads everything in 4 queries. */
+async function openSlotsByDay(doctorId: number, from: string, to: string, now: Date) {
   const doc = await getDoctor(doctorId);
-  if (!doc.active) return [];
+  const result = new Map<string, Slot[]>();
+  if (!doc.active) return result;
 
-  const windows = effectiveWindows(await loadDayRules(doctorId, date));
-  if (windows.length === 0) return [];
-
-  const dayStart = localToUtc(date, 0);
-  const dayEnd = localToUtc(date, 24 * 60);
-  const booked = await db
-    .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt })
-    .from(appointments)
-    .where(
-      and(
-        eq(appointments.doctorId, doctorId),
-        eq(appointments.status, "booked"),
-        lt(appointments.startsAt, dayEnd),
-        gt(appointments.endsAt, dayStart),
+  const [data, booked] = await Promise.all([
+    loadScheduleData(from, to),
+    db
+      .select({ startsAt: appointments.startsAt, endsAt: appointments.endsAt })
+      .from(appointments)
+      .where(
+        and(
+          eq(appointments.doctorId, doctorId),
+          eq(appointments.status, "booked"),
+          lt(appointments.startsAt, localToUtc(to, 24 * 60)),
+          gt(appointments.endsAt, localToUtc(from, 0)),
+        ),
       ),
-    );
+  ]);
 
-  return buildSlots({ date, slotMinutes: doc.slotMinutes, windows, booked, now });
+  for (let date = from; date <= to; date = addDays(date, 1)) {
+    const windows = effectiveWindows(dayRulesFor(date, doctorId, data));
+    result.set(date, buildSlots({ date, slotMinutes: doc.slotMinutes, windows, booked, now }));
+  }
+  return result;
+}
+
+/** Open slots for one doctor on one local date. Never returns past or >30-day slots. */
+export async function findOpenSlots(doctorId: number, date: string, now = new Date()): Promise<Slot[]> {
+  if (!isValidDate(date)) throw badRequest("Date must look like 2026-12-21.");
+  return (await openSlotsByDay(doctorId, date, date, now)).get(date) ?? [];
+}
+
+/** Days in the next 30 that have at least one open slot, with how many. */
+export async function findOpenDays(doctorId: number, now = new Date()) {
+  const today = todayLocal(now);
+  const byDay = await openSlotsByDay(doctorId, today, addDays(today, MAX_DAYS_AHEAD), now);
+  return [...byDay].filter(([, s]) => s.length > 0).map(([date, s]) => ({ date, openSlots: s.length }));
 }
 
 /** The requested start must exactly match an open slot. Nothing is ever invented. */
@@ -57,7 +72,7 @@ async function requireOpenSlot(doctorId: number, startsAt: Date, now: Date): Pro
   if (Number.isNaN(startsAt.getTime())) throw badRequest("Invalid start time.");
   const slots = await findOpenSlots(doctorId, localDateOf(startsAt), now);
   const slot = slots.find((s) => s.startsAt.getTime() === startsAt.getTime());
-  if (!slot) throw conflict(NOT_OFFERED);
+  if (!slot) throw conflict(NOT_OFFERED, "slot_unavailable");
   return slot;
 }
 
@@ -78,28 +93,47 @@ export async function bookAppointment(
   opts: { now?: Date; source?: Source } = {},
 ) {
   const now = opts.now ?? new Date();
+  const source = opts.source ?? "button";
   const patientName = cleanName(input.patientName);
   const patientPhone = cleanPhone(input.patientPhone);
   const slot = await requireOpenSlot(input.doctorId, input.startsAt, now);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      const [row] = await db
-        .insert(appointments)
-        .values({
-          bookingCode: generateBookingCode(),
-          doctorId: input.doctorId,
-          patientName,
-          patientPhone,
-          startsAt: slot.startsAt,
-          endsAt: slot.endsAt,
-          source: opts.source ?? "button",
-        })
-        .returning();
-      return row;
+      return await db.transaction(async (tx) => {
+        if (source !== "staff") {
+          // Lock this phone number for the rest of the transaction, so two
+          // requests at once can't both squeeze past the limit.
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${patientPhone}))`);
+          const [{ n }] = await tx
+            .select({ n: count() })
+            .from(appointments)
+            .where(
+              and(
+                eq(appointments.patientPhone, patientPhone),
+                eq(appointments.status, "booked"),
+                gt(appointments.startsAt, now),
+              ),
+            );
+          if (n >= MAX_UPCOMING_PER_PHONE) throw conflict(TOO_MANY, "too_many_bookings");
+        }
+        const [row] = await tx
+          .insert(appointments)
+          .values({
+            bookingCode: generateBookingCode(),
+            doctorId: input.doctorId,
+            patientName,
+            patientPhone,
+            startsAt: slot.startsAt,
+            endsAt: slot.endsAt,
+            source,
+          })
+          .returning();
+        return row;
+      });
     } catch (err) {
       const code = pgErrorCode(err);
-      if (code === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN); // the DB said no
+      if (code === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN, "slot_unavailable"); // the DB said no
       if (code === PG_UNIQUE_VIOLATION) continue; // booking code collision: try a new code
       throw err;
     }
@@ -144,7 +178,7 @@ export async function rescheduleAppointment(
     if (!row) throw conflict("This booking is already cancelled.");
     return row;
   } catch (err) {
-    if (pgErrorCode(err) === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN);
+    if (pgErrorCode(err) === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN, "slot_unavailable");
     throw err;
   }
 }
@@ -161,5 +195,26 @@ export async function cancelAppointment(
     .where(and(eq(appointments.id, appt.id), eq(appointments.status, "booked")))
     .returning();
   if (!row) throw conflict("This booking is already cancelled.");
+  return row;
+}
+
+/** What a patient (or the AI) is allowed to see about a booking. */
+export async function publicBookingView(appointmentId: number) {
+  const [row] = await db
+    .select({
+      bookingCode: appointments.bookingCode,
+      status: appointments.status,
+      patientName: appointments.patientName,
+      startsAt: appointments.startsAt,
+      endsAt: appointments.endsAt,
+      doctorId: doctors.id,
+      doctorName: doctors.name,
+      specialty: doctors.specialty,
+      feeInr: doctors.feeInr,
+    })
+    .from(appointments)
+    .innerJoin(doctors, eq(appointments.doctorId, doctors.id))
+    .where(eq(appointments.id, appointmentId));
+  if (!row) throw notFound("Booking not found.");
   return row;
 }

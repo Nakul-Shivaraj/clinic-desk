@@ -78,7 +78,7 @@ input, select, textarea {
   font: inherit; color: var(--ink); background: var(--paper);
   border: 1px solid var(--line); border-radius: 4px; padding: 0.4rem 0.5rem;
 }
-textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
+.doctor textarea { font-family: ui-monospace, Consolas, monospace; font-size: 0.9rem; }
 .form-actions { display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
 .msg-ok { color: var(--ok); }
 .msg-error { color: var(--danger); margin-left: 0.5rem; }
@@ -126,3 +126,59 @@ th { font-size: 0.85rem; color: var(--ink-soft); font-weight: 600; }
 .doctor.inactive { border-top-color: var(--line); opacity: 0.75; }
 
 @media (prefers-reduced-motion: reduce) { * { scroll-behavior: auto; } }
+
+/* ---------- Patient pages: phone-first, big tap targets ---------- */
+.patient { min-height: 100vh; display: flex; flex-direction: column; }
+.patient-top { padding: 0.9rem 1.25rem; border-bottom: 3px solid var(--accent); background: var(--surface); }
+.brand { font-weight: 700; text-decoration: none; font-size: 1.05rem; }
+.patient-main { width: 100%; max-width: 40rem; margin: 0 auto; padding: 1.25rem 1.25rem 3rem; flex: 1; }
+.patient-foot { border-top: 1px solid var(--line); padding: 1rem 1.25rem 2rem; max-width: 40rem; margin: 0 auto; width: 100%; font-size: 0.92rem; }
+.patient-foot p { margin: 0.4rem 0; }
+.emergency { font-weight: 600; color: var(--danger); }
+
+.hero h1 { font-size: 1.9rem; margin-bottom: 0.25rem; }
+.hero p { margin: 0.2rem 0; color: var(--ink-soft); }
+.actions { display: grid; gap: 0.6rem; margin: 1.25rem 0 0.5rem; }
+.button-link {
+  display: inline-block; text-align: center; text-decoration: none; font-weight: 600;
+  padding: 0.8rem 1rem; border-radius: 6px; border: 1px solid var(--line); color: var(--ink);
+}
+.button-link.primary { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.hours th { font-weight: 500; color: var(--ink); font-size: 1rem; }
+.doctor-list { list-style: none; padding: 0; margin: 0; }
+.doctor-list li { display: grid; gap: 0.1rem; padding: 0.75rem 0; border-bottom: 1px solid var(--line); }
+.doctor-list span { color: var(--ink-soft); }
+
+.patient-main button { padding: 0.7rem 1.1rem; }
+.steps { display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; list-style: none; padding: 0; margin: 0 0 0.5rem; color: var(--ink-soft); font-size: 0.9rem; }
+.steps li[aria-current] { color: var(--ink); font-weight: 700; }
+.flow h2 { margin-top: 1rem; }
+.flow h2:focus { outline: none; }
+.choice-list { display: grid; gap: 0.6rem; }
+.choice {
+  display: grid; gap: 0.15rem; text-align: left; background: var(--paper); color: var(--ink);
+  border: 1px solid var(--line); border-left: 4px solid var(--accent); font-weight: 400;
+}
+.choice span, .choice small { color: var(--ink-soft); }
+.chip-row { display: flex; gap: 0.5rem; overflow-x: auto; padding-bottom: 0.5rem; }
+.patient-main .chip {
+  flex: 0 0 auto; display: grid; gap: 0.1rem; text-align: center; padding: 0.55rem 0.8rem;
+  background: var(--paper); color: var(--ink); border: 1px solid var(--line); font-weight: 600;
+}
+.chip small { font-weight: 400; color: var(--ink-soft); }
+.patient-main .chip-on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.chip-on small { color: inherit; }
+.slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(6.5rem, 1fr)); gap: 0.5rem; }
+.patient-main .slot { background: var(--paper); color: var(--ink); border: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.slot:hover, .choice:hover, .chip:hover { border-color: var(--accent); }
+.back { margin-top: 1rem; }
+.loading { color: var(--ink-soft); }
+
+.summary { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 1rem 0; }
+.summary dt { color: var(--ink-soft); }
+.summary dd { margin: 0; font-weight: 600; }
+.done .code {
+  font-size: 2.2rem; font-weight: 800; letter-spacing: 0.12em; margin: 0.2rem 0 0.5rem;
+  font-variant-numeric: tabular-nums;
+}
+.status-note { font-weight: 600; color: var(--danger); }

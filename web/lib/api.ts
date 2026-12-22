@@ -8,7 +8,8 @@ export function route<Ctx>(fn: (req: Request, ctx: Ctx) => Promise<unknown>) {
       const data = await fn(req, ctx);
       return Response.json(data ?? { ok: true });
     } catch (err) {
-      if (err instanceof AppError) return Response.json({ error: err.message }, { status: err.status });
+      if (err instanceof AppError)
+        return Response.json({ error: err.message, code: err.code }, { status: err.status });
       if (err instanceof ZodError)
         return Response.json({ error: err.issues[0]?.message ?? "Invalid input." }, { status: 400 });
       console.error(err);
