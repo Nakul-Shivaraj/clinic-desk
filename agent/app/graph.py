@@ -10,7 +10,7 @@ read-back, and carries out a booking only after a clear "yes".
 """
 import asyncio
 import logging
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Callable, Literal, TypedDict
 
 from langchain_core.language_models import BaseChatModel
@@ -21,6 +21,7 @@ from langgraph.types import Command
 
 from .clinic_api import ClinicApi, ClinicApiError
 from .confirm import is_clear_no, is_clear_yes
+from .dates import dates_asked, times_asked
 from .prompts import system_prompt
 from .safety import EMERGENCY_REPLY, MEDICAL_REPLY, SELF_HARM_REPLY, check_message, looks_like_medical_advice
 from .text_utils import format_code, format_mobile, now_ist, pretty_when
@@ -48,6 +49,7 @@ class ChatState(TypedDict, total=False):
     pending: dict[str, Any] | None  # action waiting for "yes"
     turns: int
     tool_rounds: int
+    change_failed: bool  # a book/reschedule/cancel failed during this message
     reply_kind: ReplyKind
 
 
@@ -98,6 +100,33 @@ async def execute(p: dict[str, Any], api: ClinicApi) -> str:
         return f"Sorry, that didn't work: {e.message}"
 
 
+def off_request(call: dict[str, Any], patient_text: str, today: date) -> str | None:
+    """If a proposed booking/move is NOT the day or time the patient just asked for, say why.
+    Code, not the AI, makes sure the AI never picks a different day or time for the patient."""
+    args = call.get("args") or {}
+    if call["name"] == "book_appointment":
+        d, t = args.get("date"), args.get("time")
+    elif call["name"] == "reschedule_appointment":
+        d, t = args.get("new_date"), args.get("new_time")
+    else:
+        return None
+    try:
+        proposed = date.fromisoformat(str(d))
+    except ValueError:
+        return None  # bad format: the tool itself reports that
+    days, times = dates_asked(patient_text, today), times_asked(patient_text)
+    wrong_day = days is not None and proposed not in days
+    wrong_time = times is not None and str(t) not in times
+    if not (wrong_day or wrong_time):
+        return None
+    asked = ", ".join(x.strftime("%a %d %b") for x in sorted(days)) if wrong_day else ", ".join(sorted(times or []))
+    return (
+        f"Not allowed: the patient asked for {asked}, but you proposed {proposed.strftime('%a %d %b')} at {t}. "
+        "Don't choose for them. Tell them what they asked for is not available, list the open options, "
+        "and wait for them to choose."
+    )
+
+
 def build_graph(
     llm: BaseChatModel,
     api: ClinicApi,
@@ -112,7 +141,7 @@ def build_graph(
         text = state["messages"][-1].content if state.get("messages") else ""
         text = text if isinstance(text, str) else str(text)
         turns = state.get("turns", 0) + 1
-        base: dict[str, Any] = {"turns": turns, "tool_rounds": 0}
+        base: dict[str, Any] = {"turns": turns, "tool_rounds": 0, "change_failed": False}
 
         hit = check_message(text)  # fixed check BEFORE the AI sees anything
         if hit:
@@ -166,14 +195,26 @@ def build_graph(
         last = state["messages"][-1]
         out: list[ToolMessage] = []
         pending = None
+        failed = state.get("change_failed", False)
+        patient_text = next((m.content for m in reversed(state["messages"]) if isinstance(m, HumanMessage)), "")
+        patient_text = patient_text if isinstance(patient_text, str) else str(patient_text)
+        today = now().date()
         for call in last.tool_calls:
-            if call["name"] in WRITE_TOOLS and pending is not None:
+            is_write = call["name"] in WRITE_TOOLS
+            if is_write and pending is not None:
                 result = {"ok": False, "error": "Only one change at a time."}
+            elif is_write and failed:
+                # The AI may not pick another time on the patient's behalf: they must choose first.
+                result = {"ok": False, "error": "Not allowed yet. Tell the patient what is open and wait for them to choose."}
+            elif is_write and (why := off_request(call, patient_text, today)):
+                result = {"ok": False, "error": why}
+                failed = True
             else:
                 result, p = await run_tool(call["name"], call.get("args") or {}, api)
                 pending = pending or p
+                failed = failed or (is_write and not result.get("ok"))
             out.append(ToolMessage(as_text(result), tool_call_id=call["id"], name=call["name"]))
-        update = {"messages": out, "tool_rounds": state.get("tool_rounds", 0) + 1}
+        update = {"messages": out, "tool_rounds": state.get("tool_rounds", 0) + 1, "change_failed": failed}
         if pending:
             return Command(goto="ask_confirm", update={**update, "pending": pending})
         return Command(goto="agent", update=update)

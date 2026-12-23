@@ -4,12 +4,12 @@ import secrets
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from langchain_google_genai import ChatGoogleGenerativeAI
 from pydantic import BaseModel, Field
 
 from .clinic_api import HttpClinicApi
 from .config import load_settings
 from .graph import build_graph, chat_turn
+from .llm import make_models
 from .memory import postgres_checkpointer
 
 settings = load_settings()
@@ -18,11 +18,7 @@ settings = load_settings()
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     api = HttpClinicApi(settings.clinic_api_url, settings.agent_api_key)
-    def gemini(model: str) -> ChatGoogleGenerativeAI:
-        # Time limits are enforced in graph.py (per model, and a shared budget)
-        return ChatGoogleGenerativeAI(model=model, google_api_key=settings.google_api_key, max_retries=0, timeout=30)
-
-    first, *rest = [gemini(m) for m in settings.gemini_models]
+    first, *rest = make_models(settings.google_api_key, settings.gemini_models)
     async with postgres_checkpointer(settings.database_url) as saver:
         app.state.graph = build_graph(first, api, saver, fallback_llms=rest)
         try:

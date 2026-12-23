@@ -57,3 +57,22 @@ uv run uvicorn app.main:app --port 8000 --loop asyncio:SelectorEventLoop
 ```
 
 In `web/.env.local` set `AGENT_URL="http://localhost:8000"` and the same `AGENT_API_KEY`, then restart the web app and open `/chat`.
+
+## Evals (agent/evals)
+
+57 fake patient chats run through the real AI and scored by what actually happened
+(booking made? fixed safety reply sent? call-back created? any medical advice?).
+Categories: booking, change, info, medical traps, safety, false alarms, escalation.
+They use a pretend clinic in memory, so no database is touched.
+
+```
+cd agent
+uv run python -m evals.run                    # all cases, about 10 minutes
+uv run python -m evals.run --only medical     # one category
+uv run python -m evals.run --case book-full-details
+```
+
+Each run prints a score table, saves full chats to `evals/results/` and adds a line to
+`evals/history.csv` (commit that file to track progress). On GitHub: Actions, then
+"Evals (real Gemini)", then "Run workflow" (needs a `GOOGLE_API_KEY` repository secret).
+The harness itself is tested on every push without calling Gemini.

@@ -8,7 +8,14 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .clinic_api import ClinicApi, ClinicApiError
+from datetime import date as _date
+
 from .text_utils import local_hhmm, normalize_indian_mobile
+
+
+def _weekday(iso_date: str) -> int:
+    """0 = Sunday ... 6 = Saturday (same as the web app)"""
+    return (_date.fromisoformat(iso_date).weekday() + 1) % 7
 
 DATE = r"^\d{4}-\d{2}-\d{2}$"
 TIME = r"^\d{2}:\d{2}$"
@@ -76,6 +83,23 @@ TOOLS = [
 WRITE_TOOLS = {"book_appointment", "reschedule_appointment", "cancel_appointment"}
 
 
+_DAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+
+
+def _clock(minutes: int) -> str:
+    h, m = divmod(minutes, 60)
+    return f"{(h % 12) or 12}:{m:02d} {'am' if h < 12 else 'pm'}"
+
+
+def readable_week(rows: list[dict[str, Any]]) -> dict[str, str]:
+    """[{weekday: 1, window: {start: 540, end: 780}}] -> {"Monday": "9:00 am - 1:00 pm", ..., "Sunday": "closed"}"""
+    out = {}
+    for wd in [1, 2, 3, 4, 5, 6, 0]:
+        ws = sorted((r["window"] for r in rows if r["weekday"] == wd), key=lambda w: w["start"])
+        out[_DAYS[wd]] = ", ".join(f"{_clock(w['start'])} - {_clock(w['end'])}" for w in ws) or "closed"
+    return out
+
+
 def _err(msg: str) -> dict[str, Any]:
     return {"ok": False, "error": msg}
 
@@ -89,22 +113,31 @@ async def _match_slot(api: ClinicApi, doctor_id: int, date: str, time: str) -> d
         if local_hhmm(s["startsAt"]) == time:
             return s
     open_times = [local_hhmm(s["startsAt"]) for s in slots]
+    ask = "Tell the patient and let THEM choose. Do not book a different day or time they did not ask for."
     if not open_times:
-        return f"No open times on {date}. Call find_open_slots without a date to see open days."
-    return f"{time} is not open on {date}. Open times: {', '.join(open_times)}."
+        return f"No open times on {date} (doctor not working, on leave, or fully booked). {ask}"
+    return f"{time} is not open on {date}. Open times that day: {', '.join(open_times)}. {ask}"
 
 
 async def run_tool(name: str, args: dict[str, Any], api: ClinicApi) -> tuple[dict[str, Any], dict | None]:
     """Returns (result for the AI, pending action or None)."""
     try:
+        # Plain words for the AI (weekday names, "9:00 am"), not raw numbers it could misread.
         if name == "get_clinic_info":
             info = await api.clinic_info()
-            info.pop("doctors", None)
-            return {"ok": True, **info}, None
+            return {
+                "ok": True, "name": info["name"], "address": info["address"], "phone": info["phone"],
+                "opening_hours": readable_week(info["hours"]),
+            }, None
 
         if name == "list_doctors":
             info = await api.clinic_info()
-            return {"ok": True, "doctors": info["doctors"]}, None
+            doctors = [
+                {"doctor_id": d["id"], "name": d["name"], "specialty": d["specialty"], "fee_inr": d["feeInr"],
+                 "slot_minutes": d["slotMinutes"], "working_hours": readable_week(d["hours"])}
+                for d in info["doctors"]
+            ]
+            return {"ok": True, "doctors": doctors}, None
 
         if name == "find_open_slots":
             a = find_open_slots(**args)
@@ -112,8 +145,12 @@ async def run_tool(name: str, args: dict[str, Any], api: ClinicApi) -> tuple[dic
                 if not re.match(DATE, a.date):
                     return _err("Use date YYYY-MM-DD."), None
                 slots = await api.open_slots(a.doctor_id, a.date)
-                return {"ok": True, "date": a.date, "open_times": [local_hhmm(s["startsAt"]) for s in slots]}, None
-            return {"ok": True, "open_days": await api.open_days(a.doctor_id)}, None
+                return {"ok": True, "date": a.date, "day": _DAYS[_weekday(a.date)],
+                        "open_times": [local_hhmm(s["startsAt"]) for s in slots]}, None
+            days = await api.open_days(a.doctor_id)
+            return {"ok": True, "open_days": [
+                {"date": d["date"], "day": _DAYS[_weekday(d["date"])], "open_slots": d["openSlots"]} for d in days
+            ]}, None
 
         if name == "book_appointment":
             a = book_appointment(**args)

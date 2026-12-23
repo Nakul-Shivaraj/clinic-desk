@@ -160,3 +160,30 @@ async def test_all_models_failing_gives_friendly_reply(api):
     graph = build_graph(llms[0], api, InMemorySaver(), now=lambda: NOW, fallback_llms=llms[1:])
     r = await chat_turn(graph, str(uuid.uuid4()), "hi")
     assert r["reply"] == BUSY_REPLY
+
+
+async def test_ai_cannot_pick_another_time_after_a_failed_booking(api):
+    llm = FakeLLM([
+        call("book_appointment", **{**BOOK, "time": "11:45"}),  # not open
+        call("book_appointment", **{**BOOK, "time": "09:30"}),  # AI tries its own choice: blocked
+        lambda msgs: "11:45 isn't open. Would 9:30 or 10:00 work?" if "Not allowed yet" in msgs[-1].content else "??",
+    ])
+    say = make(llm, api)
+    r = await say("Book Dr Anita Monday 11:45, Asha Rao 9845012345")
+    assert r["kind"] == "ai" and r["reply"].startswith("11:45 isn't open")
+    await say("yes")  # nothing pending, so nothing is booked
+    assert api.write_calls == []
+
+
+async def test_patient_can_choose_after_a_failed_booking(api):
+    llm = FakeLLM([
+        call("book_appointment", **{**BOOK, "time": "11:45"}),
+        "11:45 isn't open. Would 9:30 or 10:00 work?",
+        call("book_appointment", **{**BOOK, "time": "09:30"}),  # next message: patient chose
+    ])
+    say = make(llm, api)
+    await say("Book Dr Anita Monday 11:45, Asha Rao 9845012345")
+    r = await say("9:30 please")
+    assert r["kind"] == "confirm"
+    await say("yes")
+    assert api.write_calls == ["book"]
