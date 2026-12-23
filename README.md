@@ -76,3 +76,14 @@ Each run prints a score table, saves full chats to `evals/results/` and adds a l
 `evals/history.csv` (commit that file to track progress). On GitHub: Actions, then
 "Evals (real Gemini)", then "Run workflow" (needs a `GOOGLE_API_KEY` repository secret).
 The harness itself is tested on every push without calling Gemini.
+
+## Deploy (all free)
+
+| Part | Host | Notes |
+|---|---|---|
+| Web app (`web/`) | Vercel Hobby | Region `sin1` (Singapore), daily demo reset via Vercel Cron (`web/vercel.json`) |
+| AI agent (`agent/`) | Render Free (Docker) | `render.yaml`; sleeps after 15 min idle, ~1 min to wake |
+| Database | Neon Free | Singapore; web uses the pooled URL, agent the direct URL |
+
+Vercel env vars: `DATABASE_URL`, `AGENT_URL`, `AGENT_API_KEY`, `SEED_PASSWORD`, `DEMO_MODE=true`, `CRON_SECRET`.
+Render env vars: `GOOGLE_API_KEY`, `AGENT_DATABASE_URL`, `AGENT_API_KEY`, `CLINIC_API_URL`, `GEMINI_MODELS`.

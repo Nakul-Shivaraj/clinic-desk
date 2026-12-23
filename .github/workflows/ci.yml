@@ -112,3 +112,6 @@ jobs:
 
       - name: Tests (safety checks, confirm flow, chat memory)
         run: uv run pytest
+
+      - name: Docker image builds (what Render deploys)
+        run: docker build -t clinic-desk-agent .

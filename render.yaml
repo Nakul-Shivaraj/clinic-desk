@@ -1,0 +1,24 @@
+# Render Blueprint: the AI agent as a free Docker web service in Singapore
+# (close to the Neon database and the Vercel functions).
+services:
+  - type: web
+    name: clinic-desk-agent
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: agent
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: GOOGLE_API_KEY
+        sync: false
+      - key: AGENT_DATABASE_URL
+        sync: false
+      - key: AGENT_API_KEY
+        sync: false
+      - key: CLINIC_API_URL
+        sync: false
+      - key: GEMINI_MODELS
+        value: gemini-3.8-flash,gemini-4-hydrogen,gemini-3.5-flash-lite
