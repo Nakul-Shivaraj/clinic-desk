@@ -1,89 +1,103 @@
 # Clinic Desk
 
-A free web front desk for small clinics: booking by buttons or AI chat, plus a staff dashboard.
-Demo only: all data is fake. No medical advice, ever.
+An AI front desk for small clinics in India. Patients book, change or cancel appointments with simple buttons or by chatting with an AI. Staff get a dashboard. Runs entirely on free tiers.
 
-- `web/` Next.js + TypeScript app, Neon Postgres (Drizzle ORM). Holds ALL booking rules.
-- `agent/` FastAPI + LangGraph AI chat (Gemini). It only acts through the web API's booking routes.
+**Live demo:** https://clinic-desk-five.vercel.app
+Staff demo logins are on the [login page](https://clinic-desk-five.vercel.app/login) (fake data, resets every night). The chat can take about a minute to wake up on free hosting; the buttons always work.
+
+## Why
+
+Small clinics take bookings by phone. Calls get missed when the desk is busy or closed, patients can't easily see which doctor is in, and staff answer the same questions all day.
+
+## What it does
+
+- **Patients:** book with buttons or chat, change or cancel with booking code + phone, see hours, doctors and fees, ask for a call-back.
+- **Reception:** daily bookings, call-back list, and a warning list of bookings that clash with a doctor's leave.
+- **Doctor:** their own schedule only.
+- **Admin:** doctors, weekly hours, holidays and leave, staff logins.
+
+## How it works
+
+```mermaid
+flowchart LR
+  B[Browser] --> W["Next.js on Vercel<br/>pages + booking API"]
+  W --> DB[(Neon Postgres)]
+  W -- "/api/chat" --> A["FastAPI + LangGraph<br/>agent on Render"]
+  A --> G[Gemini]
+  A -- "tools (shared key)" --> W
+  A -- "chat memory" --> DB
+```
+
+All booking rules live in one place, the Next.js API. The AI can only act through tools that call that API, so it can't skip a rule or invent a time slot.
+
+## Safety and correctness
+
+- **No double booking, enforced by the database.** A Postgres exclusion constraint blocks overlapping bookings for the same doctor, even when requests arrive at the same moment (tested with simultaneous requests).
+- **Emergencies never reach the AI.** A fixed check runs first. Emergency messages get "call 112"; self-harm messages get Tele-MANAS (14416) or 112 and a staff call-back offer. Tested against false alarms like "end my booking" and "I accidentally booked".
+- **The AI proposes, code confirms.** Before any booking, change or cancel, the details are read back from real data, and plain code (not the AI) checks for a clear "yes".
+- **The AI can't pick a different day or time for the patient.** A code guard compares the proposal with what the patient asked for. This was added after the evals caught the AI quietly moving a booking a week later.
+- **No medical advice.** Refused by the prompt, with a code check on the AI's replies as a safety net.
+- **Roles enforced on the server**, with a test for each role (a doctor asking for another doctor's schedule gets 403).
+- **Free-tier friendly:** three Gemini models tried in order with a time budget; max 3 upcoming bookings per phone number.
+
+## Evals
+
+57 scripted patient chats across 7 categories: booking, change/cancel, clinic info, medical-advice traps, emergencies, false alarms and escalation. Each is scored by what actually happened (was a booking made, was the fixed safety reply sent, was a call-back created, did any reply look like medical advice), not by another AI.
+
+First run: 56/57. The one failure led to the code guard above; it now passes. Scores are kept in `agent/evals/history.csv`.
+
+```
+cd agent
+uv run python -m evals.run                 # all cases
+uv run python -m evals.run --only medical  # one category
+```
+
+## Tech stack
+
+| Part | Tools |
+|---|---|
+| Web app | Next.js (App Router), TypeScript, Drizzle ORM |
+| Database | Neon Postgres (exclusion constraint, separate schema for chat memory) |
+| AI agent | Python, FastAPI, LangGraph, Gemini (free tier), uv |
+| Tests | Vitest, Playwright (desktop + phone), pytest |
+| CI / hosting | GitHub Actions, Vercel, Render (Docker) |
+
+## Tests
+
+- **Web:** unit and database tests (booking rules, roles, login, daily reset) and Playwright end-to-end tests, including two people booking the same slot at once.
+- **Agent:** safety checks, the confirm-before-booking flow, the date/time guard, model fallback, chat memory in Postgres, and the eval harness. These use a scripted fake AI, so they cost no quota.
+- **CI:** every push runs type checks, all tests against a throwaway Postgres, a production build, Playwright, and a Docker build of the agent. Real-AI evals run on demand.
 
 ## Run locally
+
+Needs Node 22+, [uv](https://docs.astral.sh/uv/), and two Neon branches (main + test).
 
 ```
 cd web
 npm install
-copy .env.example .env.local        # macOS/Linux: cp .env.example .env.local
-# fill in DATABASE_URL and TEST_DATABASE_URL from Neon
+copy .env.example .env.local     # fill in the values
 npm run db:migrate
 npm run db:seed
-npm test                             # unit + database tests
-npx playwright install chromium      # once
-npm run test:e2e                     # browser tests (stop npm run dev first)
-npm run dev                          # http://localhost:3000
-```
+npm test
+npm run dev
 
-Patients: `/` (clinic info), `/book`, `/manage` (change or cancel), `/callback`. Staff: `/login`.
-
-CI (GitHub Actions) runs type check, unit and database tests, build, and Playwright on every push, using a throwaway Postgres.
-
-Demo logins: admin@, reception@, anita@, vikram@, meera@sunrise.test, password from SEED_PASSWORD.
-
-## Key rules and where they live
-
-- No double booking: Postgres exclusion constraint, `web/db/migrations/0001_no_double_booking.sql`
-- Slots (hours, leave, holidays, 30-day window, no past slots): `web/lib/slots.ts`
-- Booking, reschedule, cancel (code + phone): `web/lib/services/booking.ts`
-- Max 3 upcoming bookings per phone (patients only): `web/lib/services/booking.ts`
-- Role checks: inside each service in `web/lib/services/`, tested in `web/tests/db/roles.test.ts` and `web/e2e/roles.spec.ts`
-
-## AI chat (agent/)
-
-How a message flows: browser → `web /api/chat` → `agent /chat` → LangGraph:
-
-1. **Safety gate (fixed code, before the AI):** emergency → "call 112"; self-harm → Tele-MANAS 14416 or 112, plus a staff call-back offer.
-2. **AI (Gemini)** answers using tools that call the web API. It can't invent slots.
-3. **Book / change / cancel:** the AI only proposes. Code shows the details and acts only after a clear "yes".
-4. **Medical advice:** refused by the prompt, with a code check on the AI's replies as a safety net.
-
-Chat memory is saved in Postgres, in its own `agent` schema. If the main Gemini model is busy or out of free quota, a second model is tried automatically.
-
-Run it locally:
-
-```
-cd agent
-copy .env.example .env      # fill in GOOGLE_API_KEY, AGENT_DATABASE_URL (Neon direct URL), AGENT_API_KEY
+cd ../agent
+copy .env.example .env           # fill in the values
 uv sync
 uv run pytest
 uv run uvicorn app.main:app --port 8000 --loop asyncio:SelectorEventLoop
 ```
 
-In `web/.env.local` set `AGENT_URL="http://localhost:8000"` and the same `AGENT_API_KEY`, then restart the web app and open `/chat`.
+(`--loop asyncio:SelectorEventLoop` is needed on Windows only.)
 
-## Evals (agent/evals)
-
-57 fake patient chats run through the real AI and scored by what actually happened
-(booking made? fixed safety reply sent? call-back created? any medical advice?).
-Categories: booking, change, info, medical traps, safety, false alarms, escalation.
-They use a pretend clinic in memory, so no database is touched.
-
-```
-cd agent
-uv run python -m evals.run                    # all cases, about 10 minutes
-uv run python -m evals.run --only medical     # one category
-uv run python -m evals.run --case book-full-details
-```
-
-Each run prints a score table, saves full chats to `evals/results/` and adds a line to
-`evals/history.csv` (commit that file to track progress). On GitHub: Actions, then
-"Evals (real Gemini)", then "Run workflow" (needs a `GOOGLE_API_KEY` repository secret).
-The harness itself is tested on every push without calling Gemini.
-
-## Deploy (all free)
+## Deploy
 
 | Part | Host | Notes |
 |---|---|---|
-| Web app (`web/`) | Vercel Hobby | Region `sin1` (Singapore), daily demo reset via Vercel Cron (`web/vercel.json`) |
-| AI agent (`agent/`) | Render Free (Docker) | `render.yaml`; sleeps after 15 min idle, ~1 min to wake |
+| Web app (`web/`) | Vercel Hobby | Singapore region, nightly demo reset via Vercel Cron |
+| AI agent (`agent/`) | Render Free (Docker) | `render.yaml`; sleeps after 15 min idle |
 | Database | Neon Free | Singapore; web uses the pooled URL, agent the direct URL |
 
-Vercel env vars: `DATABASE_URL`, `AGENT_URL`, `AGENT_API_KEY`, `SEED_PASSWORD`, `DEMO_MODE=true`, `CRON_SECRET`.
-Render env vars: `GOOGLE_API_KEY`, `AGENT_DATABASE_URL`, `AGENT_API_KEY`, `CLINIC_API_URL`, `GEMINI_MODELS`.
+## Limits
+
+Demo only, with fake data; not a medical product. Free hosting sleeps and free AI has daily limits. English only for now.
