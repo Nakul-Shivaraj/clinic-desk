@@ -10,6 +10,7 @@ read-back, and carries out a booking only after a clear "yes".
 """
 import asyncio
 import logging
+import time
 from datetime import date, datetime
 from typing import Annotated, Any, Callable, Literal, TypedDict
 
@@ -31,8 +32,15 @@ log = logging.getLogger("clinic.agent")
 
 MAX_TURNS = 25  # per chat, to protect the free AI quota
 MAX_TOOL_ROUNDS = 6  # per message, stops loops
-AI_STEP_BUDGET_S = 40  # all model tries for one AI step must finish in this time
+# The web app waits 58 s for a reply. The whole turn (every AI call and tool call)
+# must finish well inside that, so the patient always gets an answer, never a timeout.
+TURN_BUDGET_S = 48
 PER_MODEL_TIMEOUT_S = 25
+TOOL_TIMEOUT_S = 12
+SLOW_REPLY = (
+    "Sorry, that is taking longer than usual. Please send your message again, "
+    "or use the buttons to book."
+)
 
 BUSY_REPLY = (
     "Sorry, the chat assistant is busy right now. Please use the buttons to book, "
@@ -50,6 +58,7 @@ class ChatState(TypedDict, total=False):
     turns: int
     tool_rounds: int
     change_failed: bool  # a book/reschedule/cancel failed during this message
+    deadline: float  # wall-clock time this message must be answered by
     reply_kind: ReplyKind
 
 
@@ -133,6 +142,7 @@ def build_graph(
     checkpointer: Any = None,
     now: Callable[[], datetime] = now_ist,
     fallback_llms: list[BaseChatModel] | None = None,
+    turn_budget_s: float = TURN_BUDGET_S,
 ):
     # Free models are sometimes busy (503), slow (504) or hit daily caps (429): try the next one.
     models = [m.bind_tools(TOOLS) for m in [llm, *(fallback_llms or [])]]
@@ -141,7 +151,8 @@ def build_graph(
         text = state["messages"][-1].content if state.get("messages") else ""
         text = text if isinstance(text, str) else str(text)
         turns = state.get("turns", 0) + 1
-        base: dict[str, Any] = {"turns": turns, "tool_rounds": 0, "change_failed": False}
+        base: dict[str, Any] = {"turns": turns, "tool_rounds": 0, "change_failed": False,
+                                "deadline": time.time() + turn_budget_s}
 
         hit = check_message(text)  # fixed check BEFORE the AI sees anything
         if hit:
@@ -170,20 +181,24 @@ def build_graph(
             log.warning("Stopped after %s tool rounds", MAX_TOOL_ROUNDS)
             return Command(goto=END, update={"reply_kind": "error", "messages": [AIMessage(BUSY_REPLY)]})
         prompt = [SystemMessage(system_prompt(now())), *state["messages"]]
+        deadline = state.get("deadline") or time.time() + turn_budget_s
         msg = None
-        loop = asyncio.get_running_loop()
-        deadline = loop.time() + AI_STEP_BUDGET_S
+        tried = 0
         for i, model in enumerate(models):
-            left = deadline - loop.time()
-            if left < 3:
+            left = deadline - time.time()
+            if left < 2:
                 break
+            tried += 1
             try:
-                msg = await asyncio.wait_for(model.ainvoke(prompt), timeout=min(PER_MODEL_TIMEOUT_S, left))
+                msg = await asyncio.wait_for(model.ainvoke(prompt), timeout=min(PER_MODEL_TIMEOUT_S, left - 1))
                 break
             except Exception as e:  # busy, slow, quota, network: try the next model, never crash the chat
                 log.warning("AI model %d failed: %s", i + 1, (str(e) or type(e).__name__)[:200])
         if msg is None:
-            return Command(goto=END, update={"reply_kind": "error", "messages": [AIMessage(BUSY_REPLY)]})
+            # Out of time (or every model failed): answer anyway, before the web app gives up.
+            reply = BUSY_REPLY if tried == len(models) else SLOW_REPLY
+            log.warning("No AI reply in time (tried %d of %d models)", tried, len(models))
+            return Command(goto=END, update={"reply_kind": "error", "messages": [AIMessage(reply)]})
 
         if msg.tool_calls:
             return Command(goto="tools", update={"messages": [msg]})
@@ -210,7 +225,15 @@ def build_graph(
                 result = {"ok": False, "error": why}
                 failed = True
             else:
-                result, p = await run_tool(call["name"], call.get("args") or {}, api)
+                left = (state.get("deadline") or time.time() + turn_budget_s) - time.time()
+                try:
+                    result, p = await asyncio.wait_for(
+                        run_tool(call["name"], call.get("args") or {}, api),
+                        timeout=max(1.0, min(TOOL_TIMEOUT_S, left - 2)),
+                    )
+                except asyncio.TimeoutError:
+                    log.warning("Tool %s timed out", call["name"])
+                    result, p = {"ok": False, "error": "The clinic system is slow right now. Ask the patient to try again."}, None
                 pending = pending or p
                 failed = failed or (is_write and not result.get("ok"))
             out.append(ToolMessage(as_text(result), tool_call_id=call["id"], name=call["name"]))

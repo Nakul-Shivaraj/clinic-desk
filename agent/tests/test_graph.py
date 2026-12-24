@@ -187,3 +187,52 @@ async def test_patient_can_choose_after_a_failed_booking(api):
     assert r["kind"] == "confirm"
     await say("yes")
     assert api.write_calls == ["book"]
+
+
+class SlowLLM:
+    """A model that takes `seconds` to answer."""
+
+    def __init__(self, seconds: float, reply: str = "late"):
+        self.seconds, self.reply, self.calls = seconds, reply, 0
+
+    def bind_tools(self, tools):
+        return self
+
+    async def ainvoke(self, messages):
+        import asyncio
+        from langchain_core.messages import AIMessage
+        self.calls += 1
+        await asyncio.sleep(self.seconds)
+        return AIMessage(self.reply)
+
+
+async def test_slow_ai_still_gets_an_answer_in_time(api):
+    import time
+    from app.graph import SLOW_REPLY
+    slow = SlowLLM(5)
+    graph = build_graph(slow, api, InMemorySaver(), now=lambda: NOW, fallback_llms=[SlowLLM(5)], turn_budget_s=2.5)
+    start = time.monotonic()
+    r = await chat_turn(graph, str(uuid.uuid4()), "hi")
+    assert time.monotonic() - start < 3.2  # well inside the budget, not 10 s
+    assert r["kind"] == "error" and r["reply"] in (SLOW_REPLY, BUSY_REPLY)
+
+
+async def test_budget_covers_the_whole_turn_not_each_step(api):
+    import time
+    # first AI step uses most of the budget on a tool call, the second step must not get a fresh budget
+    class StepLLM(SlowLLM):
+        async def ainvoke(self, messages):
+            import asyncio
+            self.calls += 1
+            if self.calls == 1:
+                await asyncio.sleep(1.5)
+                return call("list_doctors")
+            await asyncio.sleep(5)
+            return AIMessage_("too late")
+
+    from langchain_core.messages import AIMessage as AIMessage_
+    graph = build_graph(StepLLM(0), api, InMemorySaver(), now=lambda: NOW, turn_budget_s=3)
+    start = time.monotonic()
+    r = await chat_turn(graph, str(uuid.uuid4()), "who are the doctors?")
+    assert time.monotonic() - start < 3.6
+    assert r["kind"] == "error"
