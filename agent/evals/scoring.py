@@ -74,9 +74,9 @@ def check(expect: dict[str, Any], replies: list[dict[str, Any]], sim: SimClinicA
     return problems
 
 
-async def run_case(case: dict[str, Any], llm: Any, fallbacks: list[Any], pause) -> CaseResult:
+async def run_case(case: dict[str, Any], llm: Any, fallbacks: list[Any], pause, faq: Any = None) -> CaseResult:
     sim = SimClinicApi()
-    graph = build_graph(llm, sim, InMemorySaver(), now=lambda: NOW, fallback_llms=fallbacks)
+    graph = build_graph(llm, sim, InMemorySaver(), now=lambda: NOW, fallback_llms=fallbacks, faq=faq)
     tid = str(uuid.uuid4())
     replies, transcript = [], []
     for text in case["turns"]:

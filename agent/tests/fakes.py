@@ -113,3 +113,32 @@ class FakeClinicApi:
     async def create_callback(self, name, phone, reason):
         self.callbacks.append({"name": name, "phone": phone, "reason": reason})
         return {"ok": True}
+
+
+class FakeEmbedder:
+    """Word-overlap 'embeddings' (768 numbers), so FAQ tests need no Gemini quota."""
+
+    STOP = {"the", "a", "an", "is", "are", "do", "you", "i", "my", "to", "can", "of", "there", "what", "how",
+            "at", "in", "for", "and", "or", "me", "with", "question", "answer", "it", "your", "we", "our"}
+
+    def __init__(self):
+        self.calls = 0
+
+    def _vec(self, text: str) -> list[float]:
+        import re
+        import zlib
+        v = [0.0] * 768
+        for w in re.findall(r"[a-z]+", text.lower()):
+            if w in self.STOP:
+                continue
+            w = re.sub(r"(ing|s)$", "", w)
+            v[zlib.crc32(w.encode()) % 768] += 1.0
+        return v
+
+    async def embed_documents(self, texts):
+        self.calls += 1
+        return [self._vec(t) for t in texts]
+
+    async def embed_query(self, text):
+        self.calls += 1
+        return self._vec(text)

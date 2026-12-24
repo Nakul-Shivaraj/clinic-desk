@@ -1,6 +1,6 @@
 // Admin-only actions: doctors, weekly hours, exceptions, staff accounts.
 import { asc, eq } from "drizzle-orm";
-import { doctorHours, doctors, scheduleExceptions, staffUsers } from "@/db/schema";
+import { doctorHours, doctors, faqs, scheduleExceptions, staffUsers } from "@/db/schema";
 import { db, pgErrorCode, PG_UNIQUE_VIOLATION } from "@/lib/db";
 import { badRequest, conflict, notFound } from "@/lib/errors";
 import { parseHoursText, type WeeklyWindow } from "@/lib/hours-text";
@@ -164,4 +164,61 @@ export async function createStaffUser(
       throw conflict("That email (or that doctor) already has a login.");
     throw err;
   }
+}
+
+// ---------- FAQs (answered by the chat through FAQ search) ----------
+
+export async function listFaqs(user: SessionUser) {
+  requireRole(user, ADMIN);
+  const rows = await db
+    .select({ id: faqs.id, question: faqs.question, answer: faqs.answer, active: faqs.active, embeddedAt: faqs.embeddedAt })
+    .from(faqs)
+    .orderBy(asc(faqs.id));
+  return rows.map(({ embeddedAt, ...r }) => ({ ...r, ready: embeddedAt !== null }));
+}
+
+function cleanFaq(input: { question?: string; answer?: string }) {
+  const question = input.question?.trim();
+  const answer = input.answer?.trim();
+  if (question !== undefined && (question.length < 5 || question.length > 200)) throw badRequest("The question should be 5 to 200 characters.");
+  if (answer !== undefined && (answer.length < 5 || answer.length > 1000)) throw badRequest("The answer should be 5 to 1000 characters.");
+  return { question, answer };
+}
+
+export async function createFaq(user: SessionUser, input: { question: string; answer: string }) {
+  requireRole(user, ADMIN);
+  const { question, answer } = cleanFaq(input);
+  const [row] = await db.insert(faqs).values({ question: question!, answer: answer! }).returning({ id: faqs.id });
+  return row;
+}
+
+/** Changing the words clears the embedding, so the chat re-reads this FAQ automatically. */
+export async function updateFaq(
+  user: SessionUser,
+  id: number,
+  input: { question?: string; answer?: string; active?: boolean },
+) {
+  requireRole(user, ADMIN);
+  const { question, answer } = cleanFaq(input);
+  const textChanged = question !== undefined || answer !== undefined;
+  const [row] = await db
+    .update(faqs)
+    .set({
+      ...(question !== undefined && { question }),
+      ...(answer !== undefined && { answer }),
+      ...(input.active !== undefined && { active: input.active }),
+      updatedAt: new Date(),
+      ...(textChanged && { embedding: null, embeddedAt: null }),
+    })
+    .where(eq(faqs.id, id))
+    .returning({ id: faqs.id });
+  if (!row) throw notFound("FAQ not found.");
+  return row;
+}
+
+export async function deleteFaq(user: SessionUser, id: number) {
+  requireRole(user, ADMIN);
+  const [row] = await db.delete(faqs).where(eq(faqs.id, id)).returning({ id: faqs.id });
+  if (!row) throw notFound("FAQ not found.");
+  return row;
 }

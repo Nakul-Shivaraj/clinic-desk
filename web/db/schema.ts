@@ -13,6 +13,7 @@ import {
   time,
   timestamp,
   unique,
+  vector,
 } from "drizzle-orm/pg-core";
 
 // Weekday numbers follow JavaScript: 0 = Sunday ... 6 = Saturday.
@@ -184,4 +185,19 @@ export const sessions = pgTable("sessions", {
     .references(() => staffUsers.id, { onDelete: "cascade" }),
   expiresAt: timestamp("expires_at", tz).notNull(),
   createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+});
+
+// Free-text clinic FAQs (parking, payment, doctor bios...). The AI agent finds the
+// closest ones with pgvector. Hours, fees and slots are NEVER answered from here:
+// those always come from exact database lookups.
+// `embedding` is filled by the agent (Gemini embeddings, 768 numbers) and reset to
+// NULL whenever the text changes, so it is re-made automatically.
+export const faqs = pgTable("faqs", {
+  id: serial().primaryKey(),
+  question: text().notNull(),
+  answer: text().notNull(),
+  active: boolean().notNull().default(true),
+  updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
+  embedding: vector({ dimensions: 768 }),
+  embeddedAt: timestamp("embedded_at", tz),
 });

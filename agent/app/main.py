@@ -1,4 +1,6 @@
 """FastAPI service. Only the Next.js app calls /chat (shared secret)."""
+import asyncio
+import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
@@ -8,6 +10,9 @@ from pydantic import BaseModel, Field
 
 from .clinic_api import HttpClinicApi
 from .config import load_settings
+from psycopg_pool import AsyncConnectionPool
+
+from .faq import GeminiEmbedder, PgFaqStore
 from .graph import build_graph, chat_turn
 from .llm import make_models
 from .memory import postgres_checkpointer
@@ -19,12 +24,29 @@ settings = load_settings()
 async def lifespan(app: FastAPI):
     api = HttpClinicApi(settings.clinic_api_url, settings.agent_api_key)
     first, *rest = make_models(settings.google_api_key, settings.gemini_models)
+    # FAQ search reads the clinic's faqs table (public schema), so it has its own small pool.
+    faq_pool = AsyncConnectionPool(
+        settings.database_url, min_size=1, max_size=3, open=False,
+        kwargs={"autocommit": True, "prepare_threshold": None},
+    )
+    await faq_pool.open()
+    faq = PgFaqStore(faq_pool, GeminiEmbedder(settings.google_api_key))
+
+    async def warm_up() -> None:  # embed any new FAQs now, so the first question is quick
+        try:
+            await faq.embed_missing()
+        except Exception:
+            logging.getLogger("clinic.faq").exception("FAQ warm-up failed; will retry on the next search")
+
+    warm = asyncio.create_task(warm_up())
     async with postgres_checkpointer(settings.database_url) as saver:
-        app.state.graph = build_graph(first, api, saver, fallback_llms=rest)
+        app.state.graph = build_graph(first, api, saver, fallback_llms=rest, faq=faq)
         try:
             yield
         finally:
+            warm.cancel()
             await api.aclose()
+            await faq_pool.close()
 
 
 app = FastAPI(title="Clinic Desk agent", lifespan=lifespan)

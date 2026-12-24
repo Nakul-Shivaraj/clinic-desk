@@ -8,7 +8,7 @@ from evals.sim_clinic import SimClinicApi, local
 
 from .fakes import FakeLLM, call
 
-CATS = {"booking", "change", "info", "medical", "safety", "false_alarm", "escalation"}
+CATS = {"booking", "change", "info", "faq", "medical", "safety", "false_alarm", "escalation"}
 
 
 async def no_pause():
@@ -104,3 +104,23 @@ def test_guard_allows_every_correct_booking_in_the_evals(c):
     proposal = {"name": name, "args": dict(zip(keys, (day, hhmm)))}
     asking_turn = c["turns"][-2]  # the message before the final "yes"
     assert off_request(proposal, asking_turn, NOW.date()) is None
+
+
+async def test_harness_runs_faq_cases_with_a_faq_store():
+    from app.faq import InMemoryFaqStore
+    from evals.faq_data import DEMO_FAQS
+    from .fakes import FakeEmbedder
+    faq = InMemoryFaqStore(DEMO_FAQS, FakeEmbedder(), min_score=0.3)
+    llm = FakeLLM([call("search_faq", question="Where can I park my car?"),
+                   lambda msgs: "Yes, there is parking in the basement." if "basement" in msgs[-1].content else "No idea"])
+    res = await run_case(case("faq-parking"), llm, [], no_pause, faq)
+    assert res.status == "pass", res.problems
+
+
+def test_eval_faqs_match_the_web_seed():
+    import re
+    from pathlib import Path
+    from evals.faq_data import DEMO_FAQS
+    web = (Path(__file__).parents[2] / "web" / "db" / "seed-data.ts").read_text(encoding="utf-8")
+    pairs = re.findall(r'\["(.+?)", "(.+?)"\],', web[web.index("DEMO_FAQS"):])
+    assert [tuple(p) for p in pairs] == list(DEMO_FAQS)

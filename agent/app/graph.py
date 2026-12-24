@@ -143,6 +143,7 @@ def build_graph(
     now: Callable[[], datetime] = now_ist,
     fallback_llms: list[BaseChatModel] | None = None,
     turn_budget_s: float = TURN_BUDGET_S,
+    faq: Any = None,  # FaqSearch: answers free-text clinic questions (RAG)
 ):
     # Free models are sometimes busy (503), slow (504) or hit daily caps (429): try the next one.
     models = [m.bind_tools(TOOLS) for m in [llm, *(fallback_llms or [])]]
@@ -228,7 +229,7 @@ def build_graph(
                 left = (state.get("deadline") or time.time() + turn_budget_s) - time.time()
                 try:
                     result, p = await asyncio.wait_for(
-                        run_tool(call["name"], call.get("args") or {}, api),
+                        run_tool(call["name"], call.get("args") or {}, api, faq),
                         timeout=max(1.0, min(TOOL_TIMEOUT_S, left - 2)),
                     )
                 except asyncio.TimeoutError:

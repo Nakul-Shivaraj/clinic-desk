@@ -8,6 +8,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from .clinic_api import ClinicApi, ClinicApiError
+from .faq import FaqSearch
 from datetime import date as _date
 
 from .text_utils import local_hhmm, normalize_indian_mobile
@@ -67,6 +68,15 @@ class cancel_appointment(BaseModel):
     phone: str
 
 
+class search_faq(BaseModel):
+    """Search the clinic's FAQ answers for other questions about the clinic: parking, payment,
+    insurance, what to bring, accessibility, languages, lab tests, walk-ins, or a doctor's
+    background. Answer ONLY from the returned answers. Never use it for opening hours, fees or
+    open times (use get_clinic_info, list_doctors and find_open_slots)."""
+
+    question: str = Field(description="The patient's question, in their words")
+
+
 class escalate_to_staff(BaseModel):
     """Ask clinic staff to call the patient back. Use for medical questions, complaints,
     anything you can't help with, or when the patient asks for a person."""
@@ -78,7 +88,7 @@ class escalate_to_staff(BaseModel):
 
 TOOLS = [
     get_clinic_info, list_doctors, find_open_slots,
-    book_appointment, reschedule_appointment, cancel_appointment, escalate_to_staff,
+    book_appointment, reschedule_appointment, cancel_appointment, escalate_to_staff, search_faq,
 ]
 WRITE_TOOLS = {"book_appointment", "reschedule_appointment", "cancel_appointment"}
 
@@ -119,7 +129,9 @@ async def _match_slot(api: ClinicApi, doctor_id: int, date: str, time: str) -> d
     return f"{time} is not open on {date}. Open times that day: {', '.join(open_times)}. {ask}"
 
 
-async def run_tool(name: str, args: dict[str, Any], api: ClinicApi) -> tuple[dict[str, Any], dict | None]:
+async def run_tool(
+    name: str, args: dict[str, Any], api: ClinicApi, faq: FaqSearch | None = None
+) -> tuple[dict[str, Any], dict | None]:
     """Returns (result for the AI, pending action or None)."""
     try:
         # Plain words for the AI (weekday names, "9:00 am"), not raw numbers it could misread.
@@ -190,6 +202,16 @@ async def run_tool(name: str, args: dict[str, Any], api: ClinicApi) -> tuple[dic
                 return _err(slot), None
             pending = {"type": "reschedule", **base, "new_starts_at": slot["startsAt"]}
             return {"ok": True, "status": "Waiting for the patient to confirm."}, pending
+
+        if name == "search_faq":
+            a = search_faq(**args)
+            if faq is None:
+                return _err("FAQ search is not available. Offer a staff call-back."), None
+            hits = await faq.search(a.question)
+            if not hits:
+                return {"ok": True, "matches": [], "note": "No FAQ answers this. Say you don't have that information and offer a staff call-back. Do not guess."}, None
+            return {"ok": True, "matches": [h.as_dict() for h in hits],
+                    "note": "Answer only with facts from these answers. If none of them really answers the question, say you don't know and offer a call-back."}, None
 
         if name == "escalate_to_staff":
             a = escalate_to_staff(**args)

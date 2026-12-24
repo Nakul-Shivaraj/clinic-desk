@@ -3,7 +3,7 @@ import { ApiButton } from "@/components/ApiButton";
 import { ApiForm } from "@/components/ApiForm";
 import { getCurrentUser } from "@/lib/auth";
 import { hoursToText } from "@/lib/hours-text";
-import { listDoctorsWithHours, listExceptions, listStaff } from "@/lib/services/admin";
+import { listDoctorsWithHours, listExceptions, listFaqs, listStaff } from "@/lib/services/admin";
 import { formatDate, todayLocal } from "@/lib/time";
 
 const ROLE_LABEL = { admin: "Admin", receptionist: "Reception", doctor: "Doctor" } as const;
@@ -13,10 +13,11 @@ export default async function AdminPage() {
   if (!user) redirect("/login");
   if (user.role !== "admin") redirect("/dashboard");
 
-  const [doctors, exceptions, staff] = await Promise.all([
+  const [doctors, exceptions, staff, faqList] = await Promise.all([
     listDoctorsWithHours({ includeInactive: true }),
     listExceptions(user, todayLocal()),
     listStaff(user),
+    listFaqs(user),
   ]);
   const doctorName = (id: number | null) => doctors.find((d) => d.id === id)?.name ?? "Whole clinic";
 
@@ -100,6 +101,40 @@ export default async function AdminPage() {
           <label>To <input name="endsAt" type="time" /></label>
           <label>Note <input name="note" placeholder="e.g. Diwali" maxLength={200} /></label>
         </ApiForm>
+      </section>
+
+      <section aria-labelledby="faq-h" className="panel" style={{ marginTop: 28 }}>
+        <h2 id="faq-h">Chat answers (FAQs)</h2>
+        <p className="hint">
+          The chat answers questions like parking, payment or a doctor’s background only from these. Keep hours, fees and
+          times out of here; the chat reads those from the schedule. After you save, the chat re-reads the answer within a minute.
+        </p>
+        <ul className="plain-list">
+          {faqList.map((f) => (
+            <li key={f.id} style={{ display: "block" }}>
+              <ApiForm action={`/api/faqs/${f.id}`} method="PATCH" submitLabel="Save" className="form compact">
+                <label>Question <input name="question" defaultValue={f.question} required maxLength={200} /></label>
+                <label>Answer <textarea name="answer" defaultValue={f.answer} rows={3} required maxLength={1000} /></label>
+                <label>
+                  Used by the chat
+                  <select name="active" defaultValue={String(f.active)}>
+                    <option value="true">Yes</option>
+                    <option value="false">No, hidden</option>
+                  </select>
+                </label>
+                <span className="hint">{f.ready ? "Ready for the chat" : "Being read by the chat (takes up to a minute)"}</span>
+              </ApiForm>
+              <ApiButton url={`/api/faqs/${f.id}`} method="DELETE" label="Delete" confirmText="Delete this FAQ?" />
+            </li>
+          ))}
+        </ul>
+        <details>
+          <summary>Add a chat answer</summary>
+          <ApiForm action="/api/faqs" submitLabel="Add answer" resetOnSuccess successText="Added. The chat will read it within a minute.">
+            <label>Question <input name="question" required maxLength={200} placeholder="e.g. Is there a pharmacy nearby?" /></label>
+            <label>Answer <textarea name="answer" rows={3} required maxLength={1000} /></label>
+          </ApiForm>
+        </details>
       </section>
 
       <section aria-labelledby="staff-h" className="panel" style={{ marginTop: 28 }}>

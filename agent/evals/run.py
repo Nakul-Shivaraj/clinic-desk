@@ -22,9 +22,11 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from app.config import DEFAULT_MODELS
+from app.faq import GeminiEmbedder, InMemoryFaqStore
 from app.llm import make_models
 
 from .cases import CASES
+from .faq_data import DEMO_FAQS
 from .scoring import run_case
 
 HERE = Path(__file__).parent
@@ -51,6 +53,7 @@ async def main() -> int:
         return 2
     names = [m.strip() for m in os.getenv("GEMINI_MODELS", DEFAULT_MODELS).split(",") if m.strip()]
     first, *rest = make_models(os.environ["GOOGLE_API_KEY"], names)
+    faq = InMemoryFaqStore(DEMO_FAQS, GeminiEmbedder(os.environ["GOOGLE_API_KEY"]))  # embeds the FAQs once per run
 
     cats = {c for c in args.only.split(",") if c}
     ids = {c for c in args.case.split(",") if c}
@@ -59,10 +62,10 @@ async def main() -> int:
 
     results = []
     for i, case in enumerate(cases, 1):
-        res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay))
+        res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq)
         if res.status == "error":  # all models busy: wait and try this case once more
             await asyncio.sleep(20)
-            res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay))
+            res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq)
         mark = {"pass": "PASS", "fail": "FAIL", "error": "BUSY"}[res.status]
         print(f"[{i:2}/{len(cases)}] {mark}  {res.cat:<12} {res.id}")
         for p in res.problems:

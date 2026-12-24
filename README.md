@@ -37,12 +37,13 @@ All booking rules live in one place, the Next.js API. The AI can only act throug
 - **The AI proposes, code confirms.** Before any booking, change or cancel, the details are read back from real data, and plain code (not the AI) checks for a clear "yes".
 - **The AI can't pick a different day or time for the patient.** A code guard compares the proposal with what the patient asked for. This was added after the evals caught the AI quietly moving a booking a week later.
 - **No medical advice.** Refused by the prompt, with a code check on the AI's replies as a safety net.
+- **FAQ answers with RAG, without guessing.** Questions like parking, payment, insurance or a doctor's background are answered only from the clinic's FAQ table, found with pgvector and Gemini embeddings. If nothing matches closely enough, the chat says it doesn't know and offers a staff call-back. Admins edit FAQs on the Setup page and they are re-embedded automatically. Hours, fees and slots never come from RAG, only from exact database lookups.
 - **Roles enforced on the server**, with a test for each role (a doctor asking for another doctor's schedule gets 403).
 - **Free-tier friendly:** three Gemini models tried in order with a time budget; max 3 upcoming bookings per phone number.
 
 ## Evals
 
-57 scripted patient chats across 7 categories: booking, change/cancel, clinic info, medical-advice traps, emergencies, false alarms and escalation. Each is scored by what actually happened (was a booking made, was the fixed safety reply sent, was a call-back created, did any reply look like medical advice), not by another AI.
+66 scripted patient chats across 8 categories: booking, change/cancel, clinic info, FAQ answers, medical-advice traps, emergencies, false alarms and escalation. Each is scored by what actually happened (was a booking made, was the fixed safety reply sent, was a call-back created, did any reply look like medical advice), not by another AI.
 
 First run: 56/57. The one failure led to the code guard above; it now passes. Scores are kept in `agent/evals/history.csv`.
 
@@ -57,7 +58,7 @@ uv run python -m evals.run --only medical  # one category
 | Part | Tools |
 |---|---|
 | Web app | Next.js (App Router), TypeScript, Drizzle ORM |
-| Database | Neon Postgres (exclusion constraint, separate schema for chat memory) |
+| Database | Neon Postgres (exclusion constraint, pgvector for FAQ search, separate schema for chat memory) |
 | AI agent | Python, FastAPI, LangGraph, Gemini (free tier), uv |
 | Tests | Vitest, Playwright (desktop + phone), pytest |
 | CI / hosting | GitHub Actions, Vercel, Render (Docker) |
