@@ -12,7 +12,7 @@ test("home page shows clinic facts and the emergency line", async ({ page }) => 
   await expect(page.getByRole("heading", { level: 1, name: "Sunrise Family Clinic" })).toBeVisible();
   await expect(page.getByRole("row", { name: /Sunday\s+Closed/ })).toBeVisible();
   await expect(page.getByText("Dr. Meera Iyer")).toBeVisible();
-  await expect(page.getByText(/Call 112/)).toBeVisible();
+  await expect(page.getByRole("link", { name: "Call 112" })).toBeVisible();
 });
 
 test("patient books with buttons, gets a code, and reception sees it", async ({ page }) => {
@@ -46,7 +46,7 @@ test("two people confirm the same slot at once: exactly one gets it", async ({ b
 
   // Each page ends either booked, or back on "choose a time" with a notice.
   const booked = (p: typeof a) => p.getByRole("heading", { name: "You’re booked" });
-  const sentBack = (p: typeof a) => p.getByRole("heading", { name: /Choose a time/ });
+  const sentBack = (p: typeof a) => p.getByRole("heading", { name: /Pick a time/ });
   await booked(a).or(sentBack(a)).waitFor();
   await booked(b).or(sentBack(b)).waitFor();
   expect([await booked(a).isVisible(), await booked(b).isVisible()].filter(Boolean)).toHaveLength(1);
@@ -107,4 +107,24 @@ test("chat says it is waking up and points to the buttons when the AI is asleep"
   await expect(page.getByText("Chat is waking up, buttons work now.")).toBeVisible();
   await expect(page.getByRole("link", { name: "Book with buttons" })).toBeVisible();
   await expect(page.getByRole("button", { name: "Send" })).toBeDisabled();
+});
+
+test("tapping a doctor on the home board opens their times", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: /Dr. Meera Iyer/ }).click();
+  await expect(page.getByRole("heading", { name: "Pick a time with Dr. Meera Iyer" })).toBeVisible();
+  await expect(page.getByRole("group", { name: "Available days" }).getByRole("button").first()).toBeVisible();
+});
+
+test("light by default; the Dark mode switch is remembered", async ({ page }) => {
+  await page.goto("/");
+  const html = page.locator("html");
+  await expect(html).not.toHaveAttribute("data-theme", "dark");
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await page.goto("/book");
+  await expect(html).toHaveAttribute("data-theme", "dark");
+  await expect(page.getByRole("button", { name: "Dark mode" })).toHaveAttribute("aria-pressed", "true");
+  await page.getByRole("button", { name: "Dark mode" }).click();
+  await expect(html).not.toHaveAttribute("data-theme", "dark");
 });

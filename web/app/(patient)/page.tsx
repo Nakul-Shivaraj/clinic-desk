@@ -1,57 +1,101 @@
 import Link from "next/link";
-import { prettyTime, weekTable, workingDays } from "@/lib/hours-display";
-import { getClinicInfo } from "@/lib/services/clinic";
+import { Chevron } from "@/components/patient/Chevron";
+import { ThemeToggle } from "@/components/ThemeToggle";
+import { weekTable } from "@/lib/hours-display";
+import { getClinicInfo, nextFreeTimes } from "@/lib/services/clinic";
+import { formatDate, todayLocal, weekdayOf } from "@/lib/time";
 
-export const dynamic = "force-dynamic"; // hours and doctors come from the database
+export const dynamic = "force-dynamic"; // hours, doctors and free times come from the database
+
+const SPECIALTY: Record<string, string> = {
+  "General Physician": "General physician",
+  Pediatrician: "Child doctor",
+  Dermatologist: "Skin doctor",
+};
 
 export default async function Home() {
-  const info = await getClinicInfo();
+  const [info, board] = await Promise.all([getClinicInfo(), nextFreeTimes()]);
+  const today = todayLocal();
+  const hours = weekTable(info.hours);
+  const todayName = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekdayOf(today)];
+  const todayHours = hours.find((h) => h.day === todayName)?.text ?? "Closed";
+
   return (
     <>
-      <section className="hero">
-        <h1>{info.name}</h1>
-        <p>{info.address}</p>
-        <p>
-          Phone: <a href={`tel:${info.phone.replace(/\s/g, "")}`}>{info.phone}</a>
-        </p>
-        <nav className="actions" aria-label="What would you like to do?">
-          <Link href="/book" className="button-link primary">Book an appointment</Link>
-          <Link href="/chat" className="button-link">Chat with us</Link>
-          <Link href="/manage" className="button-link">Change or cancel a booking</Link>
-          <Link href="/callback" className="button-link">Ask the clinic to call me</Link>
-        </nav>
-      </section>
+      <header className="letterhead">
+        <div className="letterhead-inner">
+          <div className="letterhead-top">
+            <h1>{info.name}</h1>
+            <div className="header-actions" style={{ paddingBottom: 4 }}>
+              <ThemeToggle />
+              <Link href="/login" style={{ fontSize: "0.95rem" }}>Staff</Link>
+            </div>
+          </div>
+          <p>
+            {info.address}. Phone <a href={`tel:${info.phone.replace(/\s/g, "")}`}>{info.phone}</a>
+          </p>
+          <p className="open-now">{todayHours === "Closed" ? "Closed today" : `Open today, ${todayHours}`}</p>
+        </div>
+      </header>
 
-      <section aria-labelledby="hours-h">
-        <h2 id="hours-h">Opening hours</h2>
-        <table className="hours">
-          <tbody>
-            {weekTable(info.hours).map((r) => (
-              <tr key={r.day}>
-                <th scope="row">{r.day}</th>
-                <td>{r.text}</td>
-              </tr>
+      <main className="patient-main wide">
+        <div className="home-grid">
+          <section className="board" aria-labelledby="board-h">
+            <div className="board-head">
+              <h2 id="board-h">Next free times</h2>
+              <span className="board-date">{formatDate(today).replace(/, \d{4}$/, "")}</span>
+            </div>
+            {board.map((d) => (
+              <Link key={d.id} href={`/book?doctor=${d.id}`} className="board-row">
+                <div>
+                  <span className="board-name">{d.name}</span>
+                  <span className="board-meta">{SPECIALTY[d.specialty] ?? d.specialty}, ₹{d.feeInr}</span>
+                  <span className="board-go">Book with {d.name.replace(/^Dr\. (\w+).*/, "Dr. $1")} <Chevron /></span>
+                </div>
+                <div className="board-when">
+                  <small>{d.label}</small>
+                  <span className={d.today ? "big-num" : "big-num dim"}>{d.value}</span>
+                </div>
+              </Link>
             ))}
-          </tbody>
-        </table>
-      </section>
+            <p className="board-foot">Tap a doctor to see all their open times.</p>
+          </section>
 
-      <section aria-labelledby="docs-h">
-        <h2 id="docs-h">Our doctors</h2>
-        <ul className="doctor-list">
-          {info.doctors.map((d) => (
-            <li key={d.id}>
-              <strong>{d.name}</strong>
-              <span>{d.specialty}</span>
-              <span>Fee ₹{d.feeInr}</span>
-              <span>
-                {workingDays(d.hours)}
-                {d.hours[0] ? `, from ${prettyTime(Math.min(...d.hours.map((h) => h.window.start)))}` : ""}
-              </span>
-            </li>
-          ))}
-        </ul>
-      </section>
+          <div className="home-side">
+            <div>
+              <Link href="/book" className="btn btn-big">
+                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <rect x="3" y="5" width="18" height="16" rx="2" /><path d="M3 10h18M8 3v4M16 3v4M12 13v5M9.5 15.5h5" />
+                </svg>
+                Book an appointment
+              </Link>
+              <span className="btn-sub">Takes about a minute. No sign-up.</span>
+            </div>
+
+            <nav className="paper margin-line ruled-nav" aria-label="Other options">
+              <Link href="/chat"><span>Chat with us</span><Chevron /></Link>
+              <Link href="/manage"><span>Change or cancel a booking</span><Chevron /></Link>
+              <Link href="/callback"><span>Ask the clinic to call me</span><Chevron /></Link>
+            </nav>
+
+            <section aria-labelledby="hours-h">
+              <h2 id="hours-h">Opening hours</h2>
+              <div className="paper margin-line ruled" style={{ padding: "0 16px 0 44px" }}>
+                <table className="hours">
+                  <tbody>
+                    {hours.map((r) => (
+                      <tr key={r.day} className={r.day === todayName ? "today" : undefined}>
+                        <th scope="row">{r.day}</th>
+                        <td>{r.text}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+          </div>
+        </div>
+      </main>
     </>
   );
 }

@@ -105,11 +105,13 @@ export function ChatBox() {
       {status === "waking" && (
         <div className="waking" role="status">
           <p>
-            <strong>Chat is waking up, buttons work now.</strong> It can take about a minute on our free server.
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 2" /></svg>
+            <span><strong>Chat is waking up, buttons work now.</strong> It can take about a minute on our free server.</span>
           </p>
-          <p>
-            <Link href="/book">Book with buttons</Link> or <Link href="/manage">change or cancel a booking</Link>
-          </p>
+          <div className="form-actions">
+            <Link href="/book" className="btn">Book with buttons</Link>
+            <Link href="/manage" className="btn quiet">Change or cancel</Link>
+          </div>
         </div>
       )}
 
@@ -127,7 +129,7 @@ export function ChatBox() {
       {quick.length > 0 && !busy && (
         <div className="quick" role="group" aria-label="Quick replies">
           {quick.map((q) => (
-            <button key={q} type="button" className={q === "Yes" ? "" : "quiet"} onClick={() => send(q)}>
+            <button key={q} type="button" className={q === "Yes" ? undefined : "quiet"} onClick={() => send(q)}>
               {q}
             </button>
           ))}

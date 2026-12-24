@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/lib/auth";
 import { homePathFor } from "@/lib/roles";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import { LoginForm } from "./LoginForm";
 
 const DEMO_ACCOUNTS = [
@@ -19,9 +20,22 @@ export default async function LoginPage() {
     : null;
 
   return (
-    <main className="narrow">
-      <h1>Staff login</h1>
-      <LoginForm demo={demo} />
-    </main>
+    <>
+      <header className="letterhead">
+        <div className="letterhead-inner">
+          <div className="letterhead-top">
+            <span style={{ fontFamily: "var(--serif)", fontWeight: 700, fontSize: "1.5rem", color: "var(--accent)" }}>Sunrise Family Clinic</span>
+            <div className="header-actions" style={{ paddingBottom: 4 }}>
+              <ThemeToggle />
+              <a href="/" style={{ fontSize: "0.95rem" }}>Patient site</a>
+            </div>
+          </div>
+        </div>
+      </header>
+      <main className="narrow" style={{ paddingTop: 28 }}>
+        <h1>Staff login</h1>
+        <LoginForm demo={demo} />
+      </main>
+    </>
   );
 }

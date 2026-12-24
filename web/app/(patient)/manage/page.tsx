@@ -1,10 +1,13 @@
+import { Band } from "@/components/patient/Band";
 import { ManageFlow } from "./ManageFlow";
 
 export default function ManagePage() {
   return (
     <>
-      <h1>Change or cancel a booking</h1>
-      <ManageFlow />
+      <Band title="Change or cancel" sub="You need your booking code and the mobile number you booked with." />
+      <main className="patient-main">
+        <ManageFlow />
+      </main>
     </>
   );
 }

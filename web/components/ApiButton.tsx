@@ -7,7 +7,7 @@ export function ApiButton(props: {
   method?: "POST" | "DELETE";
   label: string;
   confirmText?: string;
-  variant?: "quiet" | "danger";
+  variant?: "quiet" | "danger" | "primary";
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
@@ -34,7 +34,7 @@ export function ApiButton(props: {
 
   return (
     <span className="api-button">
-      <button type="button" className={props.variant ?? "quiet"} onClick={onClick} disabled={busy}>
+      <button type="button" className={props.variant === "primary" ? undefined : props.variant ?? "quiet"} onClick={onClick} disabled={busy}>
         {busy ? "…" : props.label}
       </button>
       {error && <span className="msg-error">{error}</span>}

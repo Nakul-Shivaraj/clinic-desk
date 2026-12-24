@@ -20,10 +20,10 @@ export function CallbackForm() {
 
   if (sent)
     return (
-      <section className="done" aria-live="polite">
+      <section aria-live="polite">
         <h2>Request sent</h2>
         <p>The clinic will call you back during opening hours.</p>
-        <Link href="/" className="button-link">Back to home</Link>
+        <Link href="/" className="btn quiet">Back to home</Link>
       </section>
     );
 

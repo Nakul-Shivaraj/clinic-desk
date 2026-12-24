@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { BookingSummary } from "@/components/patient/BookingSummary";
+import { BookingSummary, Slip, stampDate } from "@/components/patient/BookingSummary";
 import { SlotPicker } from "@/components/patient/SlotPicker";
 import { useStepFocus } from "@/components/patient/useStepFocus";
 import { callApi, type PublicBooking, type SlotDTO } from "@/lib/client-api";
@@ -11,9 +11,17 @@ import { normalizeIndianMobile } from "@/lib/phone";
 type Doctor = { id: number; name: string; specialty: string; feeInr: number; days: string };
 type Step = "doctor" | "time" | "details" | "check" | "done";
 
-export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
-  const [step, setStep] = useState<Step>("doctor");
-  const [doctor, setDoctor] = useState<Doctor | null>(null);
+const SPECIALTY: Record<string, string> = {
+  "General Physician": "General physician",
+  Pediatrician: "Child doctor",
+  Dermatologist: "Skin doctor",
+};
+
+export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; initialDoctorId?: number }) {
+  // Coming from a doctor on the home page board: start at their times.
+  const preset = doctors.find((d) => d.id === initialDoctorId) ?? null;
+  const [step, setStep] = useState<Step>(preset ? "time" : "doctor");
+  const [doctor, setDoctor] = useState<Doctor | null>(preset);
   const [slot, setSlot] = useState<SlotDTO | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
@@ -89,7 +97,7 @@ export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
                 }}
               >
                 <strong>{d.name}</strong>
-                <span>{d.specialty}, ₹{d.feeInr}</span>
+                <span>{SPECIALTY[d.specialty] ?? d.specialty}, ₹{d.feeInr}</span>
                 <small>{d.days}</small>
               </button>
             ))}
@@ -99,7 +107,7 @@ export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
 
       {step === "time" && doctor && (
         <section>
-          <h2 ref={heading} tabIndex={-1}>Choose a time with {doctor.name}</h2>
+          <h2 ref={heading} tabIndex={-1}>Pick a time with {doctor.name}</h2>
           <SlotPicker
             doctorId={doctor.id}
             notice={slotNotice}
@@ -109,7 +117,7 @@ export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
               go("details");
             }}
           />
-          <button type="button" className="quiet back" onClick={() => go("doctor")}>Back</button>
+          <button type="button" className="quiet back" onClick={() => go("doctor")}>Choose another doctor</button>
         </section>
       )}
 
@@ -145,17 +153,19 @@ export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
       {step === "check" && doctor && slot && (
         <section>
           <h2 ref={heading} tabIndex={-1}>Please check your booking</h2>
-          <BookingSummary
-            doctorName={doctor.name}
-            specialty={doctor.specialty}
-            feeInr={doctor.feeInr}
-            startsAt={slot.startsAt}
-            endsAt={slot.endsAt}
-            patientName={name}
-            patientPhone={phone}
-          />
+          <Slip label="Booking details">
+            <BookingSummary
+              doctorName={doctor.name}
+              specialty={SPECIALTY[doctor.specialty]?.toLowerCase() ?? doctor.specialty}
+              feeInr={doctor.feeInr}
+              startsAt={slot.startsAt}
+              endsAt={slot.endsAt}
+              patientName={name}
+              patientPhone={phone}
+            />
+          </Slip>
           {error && <p className="msg-error" role="alert">{error}</p>}
-          <div className="form-actions">
+          <div className="form-actions" style={{ marginTop: 20 }}>
             <button type="button" onClick={confirm} disabled={busy}>
               {busy ? "Booking…" : "Confirm booking"}
             </button>
@@ -167,23 +177,25 @@ export function BookingFlow({ doctors }: { doctors: Doctor[] }) {
       )}
 
       {step === "done" && booking && (
-        <section className="done">
+        <section>
           <h2 ref={heading} tabIndex={-1}>You’re booked</h2>
-          <p>Your booking code</p>
-          <p className="code" aria-label={`Booking code ${booking.bookingCode.split("").join(" ")}`}>
-            {formatBookingCode(booking.bookingCode)}
-          </p>
-          <p>Save this code. You need it and your mobile number to change or cancel.</p>
-          <BookingSummary
-            doctorName={booking.doctorName}
-            specialty={booking.specialty}
-            feeInr={booking.feeInr}
-            startsAt={booking.startsAt}
-            endsAt={booking.endsAt}
-            patientName={booking.patientName}
-          />
-          <div className="form-actions">
-            <Link href="/" className="button-link">Back to home</Link>
+          <p className="muted" style={{ marginTop: 0 }}>Keep this slip. Your code and mobile number let you change or cancel.</p>
+          <Slip label="Appointment slip" stamp={{ text: "BOOKED", date: stampDate(booking.startsAt) }}>
+            <span className="slip-label">Booking code</span>
+            <span className="code" aria-label={`Booking code ${booking.bookingCode.split("").join(" ")}`}>
+              {formatBookingCode(booking.bookingCode)}
+            </span>
+            <BookingSummary
+              doctorName={booking.doctorName}
+              feeInr={booking.feeInr}
+              startsAt={booking.startsAt}
+              endsAt={booking.endsAt}
+              patientName={booking.patientName}
+            />
+          </Slip>
+          <div className="form-actions" style={{ marginTop: 22 }}>
+            <Link href="/" className="btn quiet">Back to home</Link>
+            <Link href="/manage">Change or cancel this booking</Link>
           </div>
         </section>
       )}

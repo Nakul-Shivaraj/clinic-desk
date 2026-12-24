@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { BookingSummary } from "@/components/patient/BookingSummary";
+import { BookingSummary, Slip, stampDate } from "@/components/patient/BookingSummary";
 import { SlotPicker } from "@/components/patient/SlotPicker";
 import { useStepFocus } from "@/components/patient/useStepFocus";
 import { callApi, type PublicBooking, type SlotDTO } from "@/lib/client-api";
@@ -101,12 +101,14 @@ export function ManageFlow() {
         <section>
           <h2 ref={heading} tabIndex={-1}>Booking {formatBookingCode(booking.bookingCode)}</h2>
           {booking.status === "cancelled" && <p className="status-note">This booking is cancelled.</p>}
-          <BookingSummary {...booking} />
+          <Slip label="Booking details" stamp={booking.status === "cancelled" ? { text: "CANCELLED", cancelled: true } : undefined}>
+            <BookingSummary {...booking} />
+          </Slip>
           {error && <p className="msg-error" role="alert">{error}</p>}
           {upcoming ? (
             <div className="form-actions">
               <button type="button" onClick={() => { setSlotNotice(null); go("pick"); }}>Change time</button>
-              <button type="button" className="danger" onClick={() => go("check-cancel")}>Cancel booking</button>
+              <button type="button" className="danger" style={{ minHeight: 48 }} onClick={() => go("check-cancel")}>Cancel booking</button>
             </div>
           ) : (
             booking.status === "booked" && <p className="hint">This appointment time has passed, so it can’t be changed here.</p>
@@ -155,21 +157,28 @@ export function ManageFlow() {
       )}
 
       {step === "moved" && booking && (
-        <section className="done">
+        <section>
           <h2 ref={heading} tabIndex={-1}>Your appointment is moved</h2>
-          <p>Your booking code stays the same: <strong>{formatBookingCode(booking.bookingCode)}</strong></p>
-          <BookingSummary {...booking} />
-          <Link href="/" className="button-link">Back to home</Link>
+          <Slip label="Appointment slip" stamp={{ text: "MOVED", date: stampDate(booking.startsAt) }}>
+            <span className="slip-label">Booking code, unchanged</span>
+            <span className="code">{formatBookingCode(booking.bookingCode)}</span>
+            <BookingSummary {...booking} />
+          </Slip>
+          <div className="form-actions" style={{ marginTop: 22 }}>
+            <Link href="/" className="btn quiet">Back to home</Link>
+          </div>
         </section>
       )}
 
       {step === "cancelled" && booking && (
-        <section className="done">
+        <section>
           <h2 ref={heading} tabIndex={-1}>Your appointment is cancelled</h2>
-          <p>{when(booking.startsAt)} with {booking.doctorName} is now free for someone else.</p>
-          <div className="form-actions">
-            <Link href="/book" className="button-link primary">Book a new time</Link>
-            <Link href="/" className="button-link">Back to home</Link>
+          <Slip label="Cancelled booking" stamp={{ text: "CANCELLED", cancelled: true }}>
+            <p style={{ margin: "10px 0", fontWeight: 600 }}>{when(booking.startsAt)} with {booking.doctorName} is now free for someone else.</p>
+          </Slip>
+          <div className="form-actions" style={{ marginTop: 22 }}>
+            <Link href="/book" className="btn">Book a new time</Link>
+            <Link href="/" className="btn quiet">Back to home</Link>
           </div>
         </section>
       )}

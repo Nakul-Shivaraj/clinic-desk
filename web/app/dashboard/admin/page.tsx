@@ -22,12 +22,12 @@ export default async function AdminPage() {
 
   return (
     <>
-      <section aria-labelledby="doc-h">
+      <section aria-labelledby="doc-h" style={{ marginTop: -8 }}>
         <h2 id="doc-h">Doctors and weekly hours</h2>
         <p className="hint">One day per line, for example <code>Mon 09:00-13:00, 17:00-20:00</code>. Times are clinic time.</p>
         <div className="doctor-grid">
           {doctors.map((d) => (
-            <article key={d.id} className={d.active ? "doctor" : "doctor inactive"}>
+            <article key={d.id} className={d.active ? "paper doctor" : "paper doctor inactive"}>
               <h3>{d.name}</h3>
               <ApiForm action={`/api/doctors/${d.id}`} method="PATCH" submitLabel="Save details" className="form compact">
                 <label>Specialty <input name="specialty" defaultValue={d.specialty} required /></label>
@@ -61,7 +61,7 @@ export default async function AdminPage() {
         </details>
       </section>
 
-      <section aria-labelledby="ex-h">
+      <section aria-labelledby="ex-h" className="panel" style={{ marginTop: 28 }}>
         <h2 id="ex-h">Holidays, leave and changed hours</h2>
         <p className="hint">Existing bookings are never cancelled automatically. Clashing ones show up on the Bookings page for reception to call.</p>
         {exceptions.length === 0 ? (
@@ -102,7 +102,7 @@ export default async function AdminPage() {
         </ApiForm>
       </section>
 
-      <section aria-labelledby="staff-h">
+      <section aria-labelledby="staff-h" className="panel" style={{ marginTop: 28 }}>
         <h2 id="staff-h">Staff logins</h2>
         <ul className="plain-list">
           {staff.map((s) => (

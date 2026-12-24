@@ -33,3 +33,29 @@ export async function getClinicInfo() {
     })),
   };
 }
+
+/** For the home page board: each doctor's next free time (today) or next free day. */
+export async function nextFreeTimes(now = new Date()) {
+  const { findOpenDays, findOpenSlots } = await import("@/lib/services/booking");
+  const { formatClock, todayLocal, weekdayOf, WEEKDAY_NAMES } = await import("@/lib/time");
+  const info = await getClinicInfo();
+  const today = todayLocal(now);
+  return Promise.all(
+    info.doctors.map(async (d) => {
+      const days = await findOpenDays(d.id, now);
+      let label = "Fully booked";
+      let value = "None";
+      let today_ = false;
+      if (days.length && days[0].date === today) {
+        const [first] = await findOpenSlots(d.id, today, now);
+        label = "Next free today";
+        value = formatClock(first.startsAt);
+        today_ = true;
+      } else if (days.length) {
+        label = "Next free";
+        value = `${WEEKDAY_NAMES[weekdayOf(days[0].date)]} ${Number(days[0].date.slice(8))}`;
+      }
+      return { id: d.id, name: d.name, specialty: d.specialty, feeInr: d.feeInr, label, value, today: today_ };
+    }),
+  );
+}

@@ -42,7 +42,7 @@ export function LoginForm({ demo }: { demo: Demo }) {
   return (
     <>
       {demo && (
-        <section className="demo-box" aria-labelledby="demo-h">
+        <section className="paper margin-line demo-box" aria-labelledby="demo-h">
           <h2 id="demo-h">Try the demo</h2>
           <p>All data is fake and resets every night. Log in as:</p>
           <div className="form-actions">

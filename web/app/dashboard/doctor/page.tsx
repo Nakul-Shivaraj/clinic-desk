@@ -17,7 +17,7 @@ export default async function DoctorPage(props: { searchParams: Promise<{ date?:
   const appts = await listAppointmentsForDay(user, { date });
 
   return (
-    <section aria-label="My schedule">
+    <section aria-label="My schedule" className="panel">
       <DayPicker path="/dashboard/doctor" date={date} today={today} />
       <AppointmentTable rows={appts} empty="No patients booked on this day." />
     </section>

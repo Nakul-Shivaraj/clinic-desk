@@ -1,10 +1,23 @@
 "use client";
-// Pick a day, then a time. Only shows slots the server says are open.
+// Pick a day (ticket stubs), then a time. Only shows slots the server says are open.
 import { useEffect, useState } from "react";
 import { callApi, type SlotDTO } from "@/lib/client-api";
-import { formatClock, formatDate } from "@/lib/time";
+import { formatClock, formatDate, localMinutesOf, WEEKDAY_NAMES, weekdayOf } from "@/lib/time";
 
 type Day = { date: string; openSlots: number };
+
+function groupSlots(slots: SlotDTO[]) {
+  const groups: { name: string; slots: SlotDTO[] }[] = [
+    { name: "Morning", slots: [] },
+    { name: "Afternoon", slots: [] },
+    { name: "Evening", slots: [] },
+  ];
+  for (const s of slots) {
+    const m = localMinutesOf(new Date(s.startsAt));
+    groups[m < 12 * 60 ? 0 : m < 17 * 60 ? 1 : 2].slots.push(s);
+  }
+  return groups.filter((g) => g.slots.length > 0);
+}
 
 export function SlotPicker(props: {
   doctorId: number;
@@ -50,38 +63,46 @@ export function SlotPicker(props: {
   return (
     <div className="slot-picker">
       {props.notice && <p className="msg-error" role="alert">{props.notice}</p>}
-      <div role="group" aria-label="Available days" className="chip-row">
+      <div role="group" aria-label="Available days" className="tickets">
         {days.map((d) => (
           <button
             key={d.date}
             type="button"
-            className={d.date === date ? "chip chip-on" : "chip"}
+            className="ticket"
             aria-pressed={d.date === date}
+            aria-label={`${formatDate(d.date)}, ${d.openSlots} open`}
             onClick={() => setDate(d.date)}
           >
-            {formatDate(d.date).replace(/, \d{4}$/, "")}
+            <span className="wd">{WEEKDAY_NAMES[weekdayOf(d.date)]}</span>
+            <span className="big-num">{Number(d.date.slice(8))}</span>
             <small>{d.openSlots} open</small>
           </button>
         ))}
       </div>
 
+      {!date && <p className="hint">Pick a day to see the times.</p>}
       {date && (
-        <>
-          <h3>Times on {formatDate(date)}</h3>
+        <div role="group" aria-label="Available times">
+          <h3>{formatDate(date).replace(/, \d{4}$/, "")}</h3>
           {!slots ? (
             <p className="loading">Loading times…</p>
           ) : slots.length === 0 ? (
             <p className="empty">That day just filled up. Please pick another day.</p>
           ) : (
-            <div role="group" aria-label="Available times" className="slot-grid">
-              {slots.map((s) => (
-                <button key={s.startsAt} type="button" className="slot" onClick={() => props.onPick(s)}>
-                  {formatClock(new Date(s.startsAt))}
-                </button>
-              ))}
-            </div>
+            groupSlots(slots).map((g) => (
+              <div key={g.name}>
+                <h3 style={{ fontSize: "1rem", margin: "14px 0 8px" }}>{g.name}</h3>
+                <div className="slot-grid">
+                  {g.slots.map((s) => (
+                    <button key={s.startsAt} type="button" className="slot" onClick={() => props.onPick(s)}>
+                      {formatClock(new Date(s.startsAt))}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ))
           )}
-        </>
+        </div>
       )}
     </div>
   );

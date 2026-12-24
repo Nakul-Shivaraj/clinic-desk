@@ -25,7 +25,7 @@ export function AppointmentTable(props: {
   if (props.rows.length === 0) return <p className="empty">{props.empty}</p>;
   return (
     <div className="table-wrap">
-      <table>
+      <table className="ledger">
         <thead>
           <tr>
             {props.showDate && <th>Date</th>}
@@ -42,22 +42,20 @@ export function AppointmentTable(props: {
           {props.rows.map((a) => (
             <tr key={a.id} className={a.status === "cancelled" ? "row-cancelled" : undefined}>
               {props.showDate && <td>{formatDate(localDateOf(a.startsAt))}</td>}
-              <td className="num">
-                {formatClock(a.startsAt)} – {formatClock(a.endsAt)}
-              </td>
+              <td className="time">{formatClock(a.startsAt)}</td>
               {props.showDoctor && <td>{a.doctorName}</td>}
               <td>{a.patientName}</td>
               <td className="num">
                 <a href={`tel:+91${a.patientPhone}`}>{formatMobile(a.patientPhone)}</a>
               </td>
-              <td className="num">{formatBookingCode(a.bookingCode)}</td>
+              <td className="num" style={{ letterSpacing: "0.05em", fontWeight: 600 }}>{formatBookingCode(a.bookingCode)}</td>
               <td>
                 <span className={`status status-${a.status}`}>
                   {a.status === "booked" ? "Booked" : "Cancelled"}
                 </span>
               </td>
               {props.canCancel && (
-                <td>
+                <td className="actions">
                   {a.status === "booked" && a.startsAt > new Date() && (
                     <ApiButton
                       url={`/api/appointments/${a.id}/cancel`}

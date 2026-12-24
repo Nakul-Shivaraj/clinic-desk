@@ -6,7 +6,7 @@ export function LogoutButton() {
   return (
     <button
       type="button"
-      className="quiet"
+      className="on-band"
       onClick={async () => {
         await fetch("/api/auth/logout", { method: "POST" });
         router.push("/login");
