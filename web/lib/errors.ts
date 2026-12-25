@@ -9,7 +9,7 @@ export class AppError extends Error {
   }
 }
 
-export const badRequest = (msg: string) => new AppError(400, msg);
+export const badRequest = (msg: string, code?: string) => new AppError(400, msg, code);
 export const unauthorized = (msg = "Please log in.") => new AppError(401, msg);
 export const forbidden = (msg = "You don't have access to this.") => new AppError(403, msg);
 export const notFound = (msg = "Not found.") => new AppError(404, msg);

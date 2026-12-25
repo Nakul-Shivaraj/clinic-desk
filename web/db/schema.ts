@@ -7,6 +7,7 @@ import {
   integer,
   pgEnum,
   pgTable,
+  primaryKey,
   serial,
   smallint,
   text,
@@ -119,6 +120,7 @@ export const appointments = pgTable(
       .references(() => doctors.id, { onDelete: "restrict" }),
     patientName: text("patient_name").notNull(),
     patientPhone: text("patient_phone").notNull(),
+    patientEmail: text("patient_email"), // verified by an emailed code; empty for staff bookings
     startsAt: timestamp("starts_at", tz).notNull(),
     endsAt: timestamp("ends_at", tz).notNull(),
     status: appointmentStatus().notNull().default("booked"),
@@ -126,6 +128,7 @@ export const appointments = pgTable(
     createdAt: timestamp("created_at", tz).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", tz).notNull().defaultNow(),
     cancelledAt: timestamp("cancelled_at", tz),
+    remindedAt: timestamp("reminded_at", tz), // reminder email sent
   },
   (t) => [
     check("appointments_order", sql`${t.endsAt} > ${t.startsAt}`),
@@ -201,3 +204,31 @@ export const faqs = pgTable("faqs", {
   embedding: vector({ dimensions: 768 }),
   embeddedAt: timestamp("embedded_at", tz),
 });
+
+// One-time codes emailed to patients to prove the email is theirs before booking.
+// Only a salted hash is stored; a code works for 10 minutes and 5 tries.
+export const emailCodes = pgTable(
+  "email_codes",
+  {
+    id: serial().primaryKey(),
+    email: text().notNull(),
+    salt: text().notNull(),
+    codeHash: text("code_hash").notNull(),
+    expiresAt: timestamp("expires_at", tz).notNull(),
+    attempts: integer().notNull().default(0),
+    usedAt: timestamp("used_at", tz),
+    createdAt: timestamp("created_at", tz).notNull().defaultNow(),
+  },
+  (t) => [index("email_codes_email_idx").on(t.email, t.createdAt)],
+);
+
+// Fixed-window rate limits ("login from this IP: 10 per 15 minutes").
+export const rateLimits = pgTable(
+  "rate_limits",
+  {
+    key: text().notNull(),
+    windowStart: timestamp("window_start", tz).notNull(),
+    count: integer().notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.key, t.windowStart] })],
+);

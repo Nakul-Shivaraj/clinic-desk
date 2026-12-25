@@ -52,7 +52,8 @@ def dates_asked(text: str, today: date) -> set[date] | None:
         for m in re.finditer(pattern, t):
             found |= to_dates(m)
         t = re.sub(pattern, " ", t)  # so "Jan 17th" isn't read again as "the 17th"
-    for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)\b", t):
+    # "the 17th" is a date, but "the 3rd one" / "2nd option" picks from a list.
+    for m in re.finditer(r"\b(\d{1,2})(?:st|nd|rd|th)\b(?!\s*(?:one|option|slot|time|choice|opening|in the list|from))", t):
         # "the 17th": this month or next
         day = int(m.group(1))
         for d in (_safe_date(today.year, today.month, day),

@@ -25,6 +25,9 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
   const [slot, setSlot] = useState<SlotDTO | null>(null);
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [devCode, setDevCode] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [slotNotice, setSlotNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -36,13 +39,28 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
     setStep(next);
   }
 
-  function onDetails(e: FormEvent) {
+  async function sendCode(): Promise<boolean> {
+    setBusy(true);
+    const r = await callApi<{ sent: boolean; devCode?: string }>("/api/verify/start", { email });
+    setBusy(false);
+    if (!r.ok) {
+      setError(r.error);
+      return false;
+    }
+    setDevCode(r.data.devCode ?? null);
+    setCode("");
+    return true;
+  }
+
+  async function onDetails(e: FormEvent) {
     e.preventDefault();
     if (name.trim().length < 2) return setError("Please enter the patient’s name.");
     const p = normalizeIndianMobile(phone);
     if (!p) return setError("Please enter a 10-digit Indian mobile number, like 98450 12345.");
+    if (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email.trim())) return setError("Please enter a valid email address.");
     setPhone(p);
-    go("check");
+    setError(null);
+    if (await sendCode()) go("check");
   }
 
   async function confirm() {
@@ -54,6 +72,8 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
       startsAt: slot.startsAt,
       patientName: name,
       patientPhone: phone,
+      patientEmail: email,
+      emailCode: code,
     });
     setBusy(false);
     if (r.ok) {
@@ -141,9 +161,14 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
                 required
               />
             </label>
+            <label>
+              Email
+              <input value={email} onChange={(e) => setEmail(e.target.value)} type="email" autoComplete="email" placeholder="you@example.com" required />
+              <span className="hint" style={{ fontWeight: 400 }}>We’ll email you a code to confirm, then your booking and a reminder.</span>
+            </label>
             {error && <p className="msg-error" role="alert">{error}</p>}
             <div className="form-actions">
-              <button type="submit">Next</button>
+              <button type="submit" disabled={busy}>{busy ? "Sending code…" : "Next"}</button>
               <button type="button" className="quiet" onClick={() => go("time")}>Back</button>
             </div>
           </form>
@@ -162,11 +187,31 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
               endsAt={slot.endsAt}
               patientName={name}
               patientPhone={phone}
+              patientEmail={email}
             />
           </Slip>
+          <form className="form" onSubmit={(e) => { e.preventDefault(); confirm(); }} style={{ marginTop: 20 }}>
+            <label>
+              Code from your email
+              <input
+                value={code}
+                onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+                inputMode="numeric"
+                autoComplete="one-time-code"
+                placeholder="6 digits"
+                style={{ fontSize: "1.4rem", letterSpacing: "0.3em", maxWidth: "12rem" }}
+                required
+              />
+            </label>
+            <p className="hint" style={{ margin: 0 }}>
+              Sent to {email.replace(/^(.{2}).*@/, "$1***@")}. It works for 10 minutes. Not there? Check spam, or{" "}
+              <button type="button" className="plain" onClick={() => sendCode()} disabled={busy}>send a new code</button>
+            </p>
+            {devCode && <p className="hint" role="status">Test mode (no email is sent): your code is <strong>{devCode}</strong></p>}
+          </form>
           {error && <p className="msg-error" role="alert">{error}</p>}
-          <div className="form-actions" style={{ marginTop: 20 }}>
-            <button type="button" onClick={confirm} disabled={busy}>
+          <div className="form-actions" style={{ marginTop: 12 }}>
+            <button type="button" onClick={confirm} disabled={busy || code.length !== 6}>
               {busy ? "Booking…" : "Confirm booking"}
             </button>
             <button type="button" className="quiet" onClick={() => go("details")} disabled={busy}>

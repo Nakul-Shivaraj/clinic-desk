@@ -14,6 +14,7 @@ dependencies = [
     "psycopg-pool==3.3.3",
     "httpx==0.29.0",
     "python-dotenv==1.2.4",
+    "sentry-sdk[fastapi]==2.78.0",
 ]
 
 [dependency-groups]

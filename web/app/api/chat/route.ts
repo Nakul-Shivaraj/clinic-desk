@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { readJson, route } from "@/lib/api";
 import { AppError } from "@/lib/errors";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export const maxDuration = 60;
 
@@ -13,6 +14,8 @@ const Body = z.object({
 
 export const POST = route(async (req) => {
   const { threadId, message } = await readJson(req, Body);
+  // Protects the free AI quota from one visitor or a bot.
+  await rateLimit([{ key: `chat:ip:${clientIp(req)}`, max: 40, windowSeconds: 600 }]);
   const url = process.env.AGENT_URL;
   if (!url) throw new AppError(503, "Chat is not available right now.", "agent_offline");
 

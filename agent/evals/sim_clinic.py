@@ -22,6 +22,7 @@ DOCTORS = [
      "week": {d: [(H(16), H(20))] for d in (2, 4)}},
 ]
 LEAVE = {(3, "2030-01-10")}  # Dr. Meera on leave Thursday 10 Jan
+EMAIL_CODE = "246810"  # every "emailed" code in the pretend clinic
 
 
 def _weekday(date: str) -> int:
@@ -130,7 +131,12 @@ class SimClinicApi:
         if not any(s["startsAt"] == starts_at for s in await self.open_slots(doctor_id, date)):
             raise ClinicApiError(409, "That time isn't an open slot.", "slot_unavailable")
 
-    async def book(self, doctor_id, starts_at, name, phone):
+    async def start_verification(self, email):
+        return {"sent": True}
+
+    async def book(self, doctor_id, starts_at, name, phone, email, code):
+        if code != EMAIL_CODE:
+            raise ClinicApiError(400, "That code is wrong or has expired.", "bad_code")
         await self._require_open(doctor_id, starts_at)
         p = normalize_indian_mobile(phone)
         if not p:

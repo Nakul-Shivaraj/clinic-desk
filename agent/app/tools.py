@@ -40,14 +40,15 @@ class find_open_slots(BaseModel):
 
 
 class book_appointment(BaseModel):
-    """Propose a new booking. The system then shows the details to the patient and books
-    ONLY if they reply yes. Use exact values the patient gave."""
+    """Propose a new booking. The system then emails the patient a 6-digit code, shows the
+    details, and books ONLY when they reply with that code. Use exact values the patient gave."""
 
     doctor_id: int
     date: str = Field(description="YYYY-MM-DD")
     time: str = Field(description="HH:MM, 24h clinic time, must be an open slot")
     patient_name: str
     patient_phone: str = Field(description="Indian mobile number as the patient typed it")
+    patient_email: str = Field(description="The patient's email; the booking code is sent there")
 
 
 class reschedule_appointment(BaseModel):
@@ -178,10 +179,15 @@ async def run_tool(
             doctor = next((d for d in (await api.clinic_info())["doctors"] if d["id"] == a.doctor_id), None)
             if not doctor:
                 return _err("Unknown doctor_id. Call list_doctors."), None
+            email = a.patient_email.strip().lower()
+            if not re.fullmatch(r"[^\s@]+@[^\s@]+\.[a-z]{2,}", email):
+                return _err("Ask the patient for a valid email address. The booking code is emailed there."), None
+            sent = await api.start_verification(email)  # emails a 6-digit code to prove it's theirs
             pending = {
                 "type": "book", "doctor_id": a.doctor_id, "doctor_name": doctor["name"],
                 "specialty": doctor["specialty"], "fee": doctor["feeInr"],
                 "starts_at": slot["startsAt"], "patient_name": name_clean, "patient_phone": phone,
+                "patient_email": email, "dev_code": sent.get("devCode"),
             }
             return {"ok": True, "status": "Waiting for the patient to confirm."}, pending
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
-import { requestSource } from "@/lib/agent-auth";
+import { isAgentRequest, requestSource } from "@/lib/agent-auth";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 import { readJson, route } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { createCallback, listOpenCallbacks } from "@/lib/services/callbacks";
@@ -16,6 +17,7 @@ const Body = z.object({
 
 export const POST = route(async (req) => {
   const body = await readJson(req, Body);
+  if (!isAgentRequest(req)) await rateLimit([{ key: `callback:ip:${clientIp(req)}`, max: 5, windowSeconds: 3600 }]);
   const row = await createCallback({ ...body, source: requestSource(req) });
   return { ok: true, id: row.id };
 });

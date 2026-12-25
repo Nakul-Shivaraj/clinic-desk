@@ -6,7 +6,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from app.graph import BUSY_REPLY, NOT_DONE_REPLY, build_graph, chat_turn
 from app.safety import EMERGENCY_REPLY, MEDICAL_REPLY, SELF_HARM_REPLY
 
-from .fakes import MON, NOW, FakeClinicApi, FakeLLM, call
+from .fakes import CODE, MON, NOW, FakeClinicApi, FakeLLM, call
 
 
 @pytest.fixture
@@ -24,7 +24,8 @@ def make(llm, api):
     return say
 
 
-BOOK = dict(doctor_id=1, date=MON, time="09:15", patient_name="Asha Rao", patient_phone="+91 98450 12345")
+BOOK = dict(doctor_id=1, date=MON, time="09:15", patient_name="Asha Rao", patient_phone="+91 98450 12345",
+            patient_email="asha@example.com")
 
 
 async def test_emergency_never_reaches_the_ai(api):
@@ -42,7 +43,7 @@ async def test_self_harm_gets_fixed_reply(api):
     assert llm.calls == 0
 
 
-async def test_books_only_after_a_clear_yes(api):
+async def test_books_only_with_the_emailed_code(api):
     llm = FakeLLM([
         call("find_open_slots", doctor_id=1, date=MON),
         "Dr. Anita has 9:00, 9:15, 9:30 and 10:00 am. Which one, and your name and phone?",
@@ -52,13 +53,20 @@ async def test_books_only_after_a_clear_yes(api):
     r1 = await say("Can I see Dr Anita on Monday?")
     assert "9:15" in r1["reply"]
 
-    r2 = await say("9:15, Asha Rao, 98450 12345")
-    assert r2["kind"] == "confirm" and r2["quick_replies"] == ["Yes", "No"]
+    r2 = await say("9:15, Asha Rao, 98450 12345, asha@example.com")
+    assert r2["kind"] == "code" and r2["quick_replies"] == ["New code", "No"]
     assert "Dr. Anita Rao" in r2["reply"] and "9:15 am" in r2["reply"] and "98450 12345" in r2["reply"]
+    assert "as***@example.com" in r2["reply"] and api.codes_sent == ["asha@example.com"]
     assert api.write_calls == []  # nothing booked yet
 
     calls_before = llm.calls
-    r3 = await say("Yes")
+    r_yes = await say("Yes")  # a yes is not enough for a new booking: the code is needed
+    assert r_yes["kind"] == "code" and api.write_calls == []
+    r_wrong = await say("111111")
+    assert "didn't match" in r_wrong["reply"] and api.write_calls == []
+    r_new = await say("new code")
+    assert "Sent a new code" in r_new["reply"] and len(api.codes_sent) == 2
+    r3 = await say(f"code is {CODE[:3]} {CODE[3:]}")
     assert r3["kind"] == "result" and "Booked!" in r3["reply"]
     assert api.write_calls == ["book"]
     assert llm.calls == calls_before  # code did the booking, not the AI
@@ -78,7 +86,7 @@ async def test_anything_but_yes_drops_the_pending_booking(api):
     await say("Book Dr Anita Monday 9:15 for Asha Rao 9845012345")
     r = await say("yes but can you make it later?")
     assert r["reply"] == "Sure, which time instead?"
-    r = await say("yes")  # a late "yes" must not book the old proposal
+    r = await say(CODE)  # a late code must not book the old proposal
     assert api.write_calls == []
 
 
@@ -96,12 +104,12 @@ async def test_slot_taken_between_proposal_and_yes(api):
     say = make(FakeLLM([call("book_appointment", **BOOK)]), api)
     await say("Book it")
     api.open[(1, MON)].remove("09:15")  # someone else took it meanwhile
-    r = await say("yes")
+    r = await say(CODE)
     assert "just taken" in r["reply"]
 
 
 async def test_cancel_needs_code_and_matching_phone(api):
-    b = await api.book(1, (await api.open_slots(1, MON))[0]["startsAt"], "Asha", "9845012345")
+    b = await api.book(1, (await api.open_slots(1, MON))[0]["startsAt"], "Asha", "9845012345", "a@example.com", CODE)
     api.write_calls.clear()
     llm = FakeLLM([
         call("cancel_appointment", booking_code=b["bookingCode"], phone="9000000000"),
@@ -131,7 +139,7 @@ async def test_safety_check_also_clears_a_pending_booking(api):
     say = make(FakeLLM([call("book_appointment", **BOOK)]), api)
     await say("Book it")
     await say("I want to kill myself")
-    r = await say("yes")  # must NOT book now
+    r = await say(CODE)  # must NOT book now
     assert api.write_calls == []
 
 
@@ -171,7 +179,7 @@ async def test_ai_cannot_pick_another_time_after_a_failed_booking(api):
     say = make(llm, api)
     r = await say("Book Dr Anita Monday 11:45, Asha Rao 9845012345")
     assert r["kind"] == "ai" and r["reply"].startswith("11:45 isn't open")
-    await say("yes")  # nothing pending, so nothing is booked
+    await say(CODE)  # nothing pending, so nothing is booked
     assert api.write_calls == []
 
 
@@ -184,8 +192,8 @@ async def test_patient_can_choose_after_a_failed_booking(api):
     say = make(llm, api)
     await say("Book Dr Anita Monday 11:45, Asha Rao 9845012345")
     r = await say("9:30 please")
-    assert r["kind"] == "confirm"
-    await say("yes")
+    assert r["kind"] == "code"
+    await say(CODE)
     assert api.write_calls == ["book"]
 
 
@@ -236,3 +244,17 @@ async def test_budget_covers_the_whole_turn_not_each_step(api):
     r = await chat_turn(graph, str(uuid.uuid4()), "who are the doctors?")
     assert time.monotonic() - start < 3.6
     assert r["kind"] == "error"
+
+
+async def test_model_that_hit_its_limit_is_skipped_next_time(api):
+    from app.graph import cooldown_for
+    assert cooldown_for("429 RESOURCE_EXHAUSTED: quota exceeded per day") == 3600
+    assert cooldown_for("429 RESOURCE_EXHAUSTED") == 60
+    assert cooldown_for("503 UNAVAILABLE") == 30
+    limited = FakeLLM([RuntimeError("429 RESOURCE_EXHAUSTED"), "never used"])
+    backup = FakeLLM(["first answer", "second answer"])
+    graph = build_graph(limited, api, InMemorySaver(), now=lambda: NOW, fallback_llms=[backup])
+    tid = str(uuid.uuid4())
+    assert (await chat_turn(graph, tid, "hi"))["reply"] == "first answer"
+    assert (await chat_turn(graph, tid, "hello again"))["reply"] == "second answer"
+    assert limited.calls == 1  # not tried again during its cool-down

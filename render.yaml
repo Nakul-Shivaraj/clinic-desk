@@ -21,6 +21,8 @@ services:
       - key: CLINIC_API_URL
         sync: false
       - key: GEMINI_MODELS
-        value: gemini-3.8-flash,gemini-4-hydrogen,gemini-3.5-flash-lite
+        value: gemini-3.5-flash-lite,gemini-helium,gemini-3.8-flash,gemini-4-hydrogen,gemini-3.6-flash
       - key: FAQ_MIN_SCORE
         value: "0.66"
+      - key: SENTRY_DSN
+        sync: false

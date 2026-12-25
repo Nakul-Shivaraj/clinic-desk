@@ -11,6 +11,7 @@ import {
 } from "@/lib/services/booking";
 import { listFlaggedAppointments } from "@/lib/services/appointments-staff";
 import { addDays } from "@/lib/time";
+import { startEmailVerification } from "@/lib/services/verification";
 import { at, freshDb, MON, NOW, statusOf, SUN, TUE } from "../helpers";
 
 let t: Awaited<ReturnType<typeof freshDb>>;
@@ -18,8 +19,16 @@ beforeEach(async () => {
   t = await freshDb();
 });
 
-const book = (doctorId: number, startsAt: Date, phone = "+91 98450 12345", name = "Test Patient") =>
-  bookAppointment({ doctorId, startsAt, patientName: name, patientPhone: phone }, { now: NOW });
+// A patient booking: email code first (test mode returns the code), then book.
+let n = 0;
+const book = async (doctorId: number, startsAt: Date, phone = "+91 98450 12345", name = "Test Patient") => {
+  const email = `patient${++n}@example.com`;
+  const { devCode } = await startEmailVerification(email, NOW);
+  return bookAppointment(
+    { doctorId, startsAt, patientName: name, patientPhone: phone, patientEmail: email, emailCode: devCode },
+    { now: NOW },
+  );
+};
 
 describe("open slots", () => {
   it("Dr. Anita on Monday: 15-min slots, 9-1 and 5-8", async () => {

@@ -15,11 +15,11 @@ beforeEach(async () => {
   t = await freshDb();
   await bookAppointment(
     { doctorId: t.doctors.anita.id, startsAt: at(MON, "09:00"), patientName: "Anita Patient", patientPhone: "9000000001" },
-    { now: NOW },
+    { now: NOW, source: "staff" },
   );
   await bookAppointment(
     { doctorId: t.doctors.vikram.id, startsAt: at(MON, "10:00"), patientName: "Vikram Patient", patientPhone: "9000000002" },
-    { now: NOW },
+    { now: NOW, source: "staff" },
   );
 });
 

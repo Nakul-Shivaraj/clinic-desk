@@ -9,6 +9,7 @@ from app.clinic_api import ClinicApiError
 from app.text_utils import IST
 
 NOW = datetime(2030, 1, 7, 8, 0, tzinfo=IST)  # Monday 08:00 clinic time
+CODE = "246810"  # the "emailed" code the fake clinic accepts
 MON = "2030-01-07"
 
 
@@ -90,7 +91,13 @@ class FakeClinicApi:
                     return
         raise ClinicApiError(409, "Sorry, that time was just taken.", "slot_unavailable")
 
-    async def book(self, doctor_id, starts_at, name, phone):
+    async def start_verification(self, email):
+        self.codes_sent = getattr(self, "codes_sent", []) + [email]
+        return {"sent": True}
+
+    async def book(self, doctor_id, starts_at, name, phone, email, code):
+        if code != CODE:
+            raise ClinicApiError(400, "That code is wrong or has expired.", "bad_code")
         self.write_calls.append("book")
         self._take(doctor_id, starts_at)
         code = next(self._codes)

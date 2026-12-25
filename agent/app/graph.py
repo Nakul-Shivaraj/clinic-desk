@@ -10,6 +10,7 @@ read-back, and carries out a booking only after a clear "yes".
 """
 import asyncio
 import logging
+import re
 import time
 from datetime import date, datetime
 from typing import Annotated, Any, Callable, Literal, TypedDict
@@ -37,6 +38,18 @@ MAX_TOOL_ROUNDS = 6  # per message, stops loops
 TURN_BUDGET_S = 48
 PER_MODEL_TIMEOUT_S = 25
 TOOL_TIMEOUT_S = 12
+
+
+def cooldown_for(error: Exception | str) -> float:
+    """How long to skip a model after this error, so the next message doesn't waste time on it."""
+    msg = str(error).lower()
+    if "429" in msg or "resource_exhausted" in msg or "quota" in msg:
+        return 3600.0 if ("per day" in msg or "perday" in msg or "daily" in msg) else 60.0
+    if "timeout" in msg or "deadline" in msg or "503" in msg or "unavailable" in msg:
+        return 30.0
+    if "404" in msg or "not found" in msg:
+        return 3600.0  # wrong or retired model name
+    return 0.0
 SLOW_REPLY = (
     "Sorry, that is taking longer than usual. Please send your message again, "
     "or use the buttons to book."
@@ -49,7 +62,7 @@ BUSY_REPLY = (
 LIMIT_REPLY = "This chat is getting long. Please start a new chat, or use the buttons to book."
 NOT_DONE_REPLY = "Okay, I haven't changed anything. What would you like to do instead?"
 
-ReplyKind = Literal["ai", "safety", "confirm", "result", "limit", "error"]
+ReplyKind = Literal["ai", "safety", "confirm", "code", "result", "limit", "error"]
 
 
 class ChatState(TypedDict, total=False):
@@ -59,6 +72,7 @@ class ChatState(TypedDict, total=False):
     tool_rounds: int
     change_failed: bool  # a book/reschedule/cancel failed during this message
     deadline: float  # wall-clock time this message must be answered by
+    entered_code: str | None  # the emailed code the patient just typed
     reply_kind: ReplyKind
 
 
@@ -70,8 +84,11 @@ def read_back(p: dict[str, Any]) -> str:
             f"When: {pretty_when(p['starts_at'])}\n"
             f"Fee: ₹{p['fee']}, paid at the clinic\n"
             f"Name: {p['patient_name']}\n"
-            f"Phone: {format_mobile(p['patient_phone'])}\n\n"
-            "Shall I book it? Please reply yes or no."
+            f"Phone: {format_mobile(p['patient_phone'])}\n"
+            f"Email: {p['patient_email']}\n\n"
+            f"We emailed a 6-digit code to {mask_email(p['patient_email'])}. "
+            "Reply with the code to book, or no to stop."
+            + (f"\n(Test mode, no email sent: the code is {p['dev_code']}.)" if p.get("dev_code") else "")
         )
     if p["type"] == "reschedule":
         return (
@@ -86,27 +103,50 @@ def read_back(p: dict[str, Any]) -> str:
     )
 
 
-async def execute(p: dict[str, Any], api: ClinicApi) -> str:
+def mask_email(email: str) -> str:
+    user, _, domain = email.partition("@")
+    return f"{user[:2]}***@{domain}"
+
+
+CODE_RE = re.compile(r"(?<!\d)(\d{3})\s?(\d{3})(?!\d)")
+RESEND_RE = re.compile(r"\b(resend|new code|send (it )?again|another code|didn'?t (get|receive)|not (got|received))\b", re.I)
+WRONG_CODE_REPLY = "That code didn't match. Please check your email and type the 6-digit code again, or say 'new code'."
+NEED_CODE_REPLY = "Please type the 6-digit code we emailed you to confirm the booking. Say 'new code' if it didn't arrive."
+
+
+def find_code(text: str) -> str | None:
+    """A 6-digit code in a short message ('246810', 'code is 246 810')."""
+    if len(text) > 40:
+        return None
+    m = CODE_RE.search(text)
+    return m.group(1) + m.group(2) if m else None
+
+
+async def execute(p: dict[str, Any], api: ClinicApi, code: str | None = None) -> tuple[str, bool]:
+    """Returns (reply, keep_pending). A wrong code keeps the booking waiting for the right one."""
     try:
         if p["type"] == "book":
-            b = await api.book(p["doctor_id"], p["starts_at"], p["patient_name"], p["patient_phone"])
+            b = await api.book(p["doctor_id"], p["starts_at"], p["patient_name"], p["patient_phone"],
+                               p["patient_email"], code or "")
             return (
                 f"Booked! Your booking code is {format_code(b['bookingCode'])}.\n"
                 f"{b['doctorName']}, {pretty_when(b['startsAt'])}.\n"
-                "Please save the code. You need it and your phone number to change or cancel."
-            )
+                "We've emailed it to you too. You need it and your phone number to change or cancel."
+            ), False
         if p["type"] == "reschedule":
             b = await api.reschedule(p["code"], p["phone"], p["new_starts_at"])
             return (
                 f"Done. Your appointment with {b['doctorName']} is now on {pretty_when(b['startsAt'])}. "
                 f"Your booking code stays {format_code(b['bookingCode'])}."
-            )
+            ), False
         b = await api.cancel(p["code"], p["phone"])
-        return f"Done. Your appointment on {pretty_when(b['startsAt'])} is cancelled."
+        return f"Done. Your appointment on {pretty_when(b['startsAt'])} is cancelled.", False
     except ClinicApiError as e:
+        if e.code == "bad_code":
+            return WRONG_CODE_REPLY, True
         if e.code == "slot_unavailable":
-            return "Sorry, that time was just taken. Would you like to pick another time?"
-        return f"Sorry, that didn't work: {e.message}"
+            return "Sorry, that time was just taken. Would you like to pick another time?", False
+        return f"Sorry, that didn't work: {e.message}", False
 
 
 def off_request(call: dict[str, Any], patient_text: str, today: date) -> str | None:
@@ -147,6 +187,7 @@ def build_graph(
 ):
     # Free models are sometimes busy (503), slow (504) or hit daily caps (429): try the next one.
     models = [m.bind_tools(TOOLS) for m in [llm, *(fallback_llms or [])]]
+    skip_until = [0.0] * len(models)  # per model: don't try again before this time (limits, outages)
 
     async def gate(state: ChatState) -> Command:
         text = state["messages"][-1].content if state.get("messages") else ""
@@ -164,8 +205,23 @@ def build_graph(
             return Command(goto=END, update={**base, "reply_kind": "limit", "messages": [AIMessage(LIMIT_REPLY)]})
 
         pending = state.get("pending")
-        if pending:
+        if pending and pending["type"] == "book":
+            # A new booking is confirmed by the emailed code (which also proves the email).
+            if code := find_code(text):
+                return Command(goto="execute", update={**base, "entered_code": code})
+            if RESEND_RE.search(text):
+                try:
+                    sent = await api.start_verification(pending["patient_email"])
+                    reply = f"Sent a new code to {mask_email(pending['patient_email'])}. Please type it here."
+                    if sent.get("devCode"):
+                        reply += f"\n(Test mode, no email sent: the code is {sent['devCode']}.)"
+                except ClinicApiError as e:
+                    reply = e.message
+                return Command(goto=END, update={**base, "reply_kind": "code", "messages": [AIMessage(reply)]})
             if is_clear_yes(text):
+                return Command(goto=END, update={**base, "reply_kind": "code", "messages": [AIMessage(NEED_CODE_REPLY)]})
+        if pending:
+            if is_clear_yes(text) and pending["type"] != "book":
                 return Command(goto="execute", update=base)
             if is_clear_no(text):
                 return Command(goto=END, update={**base, "pending": None, "reply_kind": "ai",
@@ -174,8 +230,10 @@ def build_graph(
         return Command(goto="agent", update=base)
 
     async def execute_node(state: ChatState) -> dict:
-        reply = await execute(state["pending"], api)
-        return {"pending": None, "reply_kind": "result", "messages": [AIMessage(reply)]}
+        reply, keep = await execute(state["pending"], api, state.get("entered_code"))
+        if keep:  # wrong code: the booking still waits for the right one
+            return {"reply_kind": "code", "entered_code": None, "messages": [AIMessage(reply)]}
+        return {"pending": None, "entered_code": None, "reply_kind": "result", "messages": [AIMessage(reply)]}
 
     async def agent(state: ChatState) -> Command:
         if state.get("tool_rounds", 0) >= MAX_TOOL_ROUNDS:
@@ -185,7 +243,12 @@ def build_graph(
         deadline = state.get("deadline") or time.time() + turn_budget_s
         msg = None
         tried = 0
-        for i, model in enumerate(models):
+        now_t = time.time()
+        # Models that recently hit a limit go last (and are skipped while others are left).
+        order = sorted(range(len(models)), key=lambda i: (skip_until[i] > now_t, skip_until[i]))
+        ready = [i for i in order if skip_until[i] <= now_t] or order[:1]
+        for i in ready:
+            model = models[i]
             left = deadline - time.time()
             if left < 2:
                 break
@@ -194,10 +257,14 @@ def build_graph(
                 msg = await asyncio.wait_for(model.ainvoke(prompt), timeout=min(PER_MODEL_TIMEOUT_S, left - 1))
                 break
             except Exception as e:  # busy, slow, quota, network: try the next model, never crash the chat
-                log.warning("AI model %d failed: %s", i + 1, (str(e) or type(e).__name__)[:200])
+                text = str(e) or type(e).__name__
+                if isinstance(e, asyncio.TimeoutError):
+                    text = "timeout"
+                skip_until[i] = time.time() + cooldown_for(text)
+                log.warning("AI model %d failed: %s", i + 1, text[:200])
         if msg is None:
             # Out of time (or every model failed): answer anyway, before the web app gives up.
-            reply = BUSY_REPLY if tried == len(models) else SLOW_REPLY
+            reply = BUSY_REPLY if tried == len(ready) else SLOW_REPLY
             log.warning("No AI reply in time (tried %d of %d models)", tried, len(models))
             return Command(goto=END, update={"reply_kind": "error", "messages": [AIMessage(reply)]})
 
@@ -244,7 +311,8 @@ def build_graph(
         return Command(goto="agent", update=update)
 
     async def ask_confirm(state: ChatState) -> dict:
-        return {"reply_kind": "confirm", "messages": [AIMessage(read_back(state["pending"]))]}
+        kind = "code" if state["pending"]["type"] == "book" else "confirm"
+        return {"reply_kind": kind, "messages": [AIMessage(read_back(state["pending"]))]}
 
     g = StateGraph(ChatState)
     g.add_node("gate", gate, destinations=("agent", "execute", END))
@@ -269,5 +337,5 @@ async def chat_turn(graph, thread_id: str, text: str) -> dict[str, Any]:
     return {
         "reply": last.text if hasattr(last, "text") else str(last.content),
         "kind": kind,
-        "quick_replies": ["Yes", "No"] if kind == "confirm" else [],
+        "quick_replies": ["Yes", "No"] if kind == "confirm" else ["New code", "No"] if kind == "code" else [],
     }

@@ -24,7 +24,8 @@ def test_dates_asked(text, expected):
     assert dates_asked(text, MON) == expected
 
 
-@pytest.mark.parametrize("text", ["yes", "9:30 please", "Asha Rao, phone 98450 12345", "k7m4qx 9000000001 cancel it"])
+@pytest.mark.parametrize("text", ["yes", "9:30 please", "Asha Rao, phone 98450 12345", "k7m4qx 9000000001 cancel it",
+                                  "The 3rd one please", "the 2nd option", "1st slot is fine"])
 def test_no_date_words(text):
     assert dates_asked(text, MON) is None
 

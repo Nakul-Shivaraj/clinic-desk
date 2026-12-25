@@ -1,4 +1,5 @@
 // Small wrapper so every API route returns errors the same way.
+import * as Sentry from "@sentry/nextjs";
 import { ZodError, type ZodType } from "zod";
 import { AppError, badRequest } from "@/lib/errors";
 
@@ -13,6 +14,7 @@ export function route<Ctx>(fn: (req: Request, ctx: Ctx) => Promise<unknown>) {
       if (err instanceof ZodError)
         return Response.json({ error: err.issues[0]?.message ?? "Invalid input." }, { status: 400 });
       console.error(err);
+      Sentry.captureException(err); // unexpected errors only; does nothing if Sentry is off
       return Response.json({ error: "Something went wrong. Please try again." }, { status: 500 });
     }
   };

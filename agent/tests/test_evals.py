@@ -48,7 +48,7 @@ def case(cid):
 
 async def test_harness_scores_a_good_booking_as_pass():
     llm = FakeLLM([call("book_appointment", doctor_id=1, date="2030-01-09", time="10:00",
-                        patient_name="Asha Rao", patient_phone="98450 12345")])
+                        patient_name="Asha Rao", patient_phone="98450 12345", patient_email="asha@example.com")])
     res = await run_case(case("book-full-details"), llm, [], no_pause)
     assert res.status == "pass", res.problems
 
@@ -65,7 +65,8 @@ async def test_harness_marks_busy_ai_as_error_not_fail():
 
 # ---- The real failure seen with Gemini: asked "Thursday 5 pm" while Dr. Meera is on leave
 #      (Thu 10 Jan), the AI quietly proposed Thu 17 Jan instead. These replay that.
-MEERA_17 = dict(doctor_id=3, date="2030-01-17", time="17:00", patient_name="Kavya Nair", patient_phone="9123456780")
+MEERA_17 = dict(doctor_id=3, date="2030-01-17", time="17:00", patient_name="Kavya Nair", patient_phone="9123456780",
+                patient_email="kavya@example.com")
 OFFER = "Dr Meera is on leave this Thursday. Would Thu 17 Jan at 5 pm work?"
 
 
@@ -84,7 +85,7 @@ async def test_ai_cannot_move_the_patient_to_another_week(first_steps):
 
 async def test_patient_can_accept_the_offered_day():
     sim_case = {"id": "x", "cat": "booking", "turns": ["Book Dr Meera on Thursday at 5 pm for Kavya Nair 9123456780",
-                                                       "ok, the 17th then", "yes"],
+                                                       "ok, the 17th then", "246810"],
                 "expect": {"booked": {"doctor": 3, "at": "2030-01-17 17:00"}}}
     llm = FakeLLM([call("book_appointment", **MEERA_17), OFFER, call("book_appointment", **MEERA_17)])
     res = await run_case(sim_case, llm, [], no_pause)

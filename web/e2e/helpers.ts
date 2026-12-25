@@ -29,15 +29,22 @@ export async function bookUpToCheck(page: Page, doctor: string, name: string, ph
   await page.getByRole("group", { name: "Available times" }).getByRole("button").first().click();
   await page.getByLabel("Patient name").fill(name);
   await page.getByLabel("Mobile number").fill(phone);
+  await page.getByLabel("Email").fill(`${name.toLowerCase().replace(/\W+/g, ".")}@example.com`);
   await page.getByRole("button", { name: "Next", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Please check your booking" })).toBeVisible();
+  // Test mode shows the emailed code on screen (EMAIL_DEV_MODE=true; never in production)
+  const code = (await page.getByText(/your code is \d{6}/).textContent())!.match(/\d{6}/)![0];
+  await page.getByLabel("Code from your email").fill(code);
 }
 
 /** Books the first open slot straight through the service (setup for other tests). */
 export async function bookFirstOpenSlot(doctorId: number, phone: string) {
   const [day] = await findOpenDays(doctorId);
   const [slot] = await findOpenSlots(doctorId, day.date);
-  return bookAppointment({ doctorId, startsAt: slot.startsAt, patientName: "Setup Patient", patientPhone: phone });
+  return bookAppointment(
+    { doctorId, startsAt: slot.startsAt, patientName: "Setup Patient", patientPhone: phone },
+    { source: "staff" },
+  );
 }
 
 export function bookingsForPhone(phone: string) {

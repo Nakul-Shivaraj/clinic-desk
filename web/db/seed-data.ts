@@ -6,7 +6,7 @@ import { hashPassword } from "@/lib/password";
 
 export async function resetDatabase(db: Db) {
   await db.execute(sql`
-    TRUNCATE faqs, sessions, callbacks, appointments, staff_users, schedule_exceptions,
+    TRUNCATE rate_limits, email_codes, faqs, sessions, callbacks, appointments, staff_users, schedule_exceptions,
              doctor_hours, doctors, clinic_hours, clinic
     RESTART IDENTITY CASCADE`);
 }

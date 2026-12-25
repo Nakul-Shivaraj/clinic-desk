@@ -5,8 +5,9 @@ from dataclasses import dataclass
 from dotenv import load_dotenv
 
 
-# All free-tier models (Dec 2026). Order = which to try first.
-DEFAULT_MODELS = "gemini-3.8-flash,gemini-4-hydrogen,gemini-3.5-flash-lite"
+# Free-tier text models (Dec 2026). Order = which to try first: Flash-Lite has by far the
+# biggest free quota (about 500 calls/day, 15/min); the others allow about 20/day, 5/min each.
+DEFAULT_MODELS = "gemini-3.5-flash-lite,gemini-helium,gemini-3.8-flash,gemini-4-hydrogen,gemini-3.6-flash"
 
 
 @dataclass(frozen=True)

@@ -16,8 +16,10 @@ from .faq import GeminiEmbedder, PgFaqStore
 from .graph import build_graph, chat_turn
 from .llm import make_models
 from .memory import postgres_checkpointer
+from .monitoring import init_sentry
 
 settings = load_settings()
+init_sentry()  # error tracking, only if SENTRY_DSN is set
 
 
 @asynccontextmanager

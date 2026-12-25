@@ -3,12 +3,14 @@
 import { and, count, eq, gt, lt, sql } from "drizzle-orm";
 import { appointments, doctors } from "@/db/schema";
 import { db, pgErrorCode, PG_EXCLUSION_VIOLATION, PG_UNIQUE_VIOLATION } from "@/lib/db";
-import { generateBookingCode, normalizeBookingCode } from "@/lib/code";
+import { formatBookingCode, generateBookingCode, normalizeBookingCode } from "@/lib/code";
 import { badRequest, conflict, notFound } from "@/lib/errors";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { buildSlots, dayRulesFor, effectiveWindows, MAX_DAYS_AHEAD, type Slot } from "@/lib/slots";
-import { addDays, isValidDate, localDateOf, localToUtc, todayLocal } from "@/lib/time";
+import { addDays, formatClock, formatDate, isValidDate, localDateOf, localToUtc, todayLocal } from "@/lib/time";
 import { loadScheduleData } from "@/lib/services/schedule-rules";
+import { checkEmailCode, markCodeUsed } from "@/lib/services/verification";
+import { sendEmail } from "@/lib/email";
 
 type Source = "button" | "chat" | "staff";
 
@@ -89,18 +91,30 @@ function cleanPhone(phone: string): string {
 }
 
 export async function bookAppointment(
-  input: { doctorId: number; startsAt: Date; patientName: string; patientPhone: string },
+  input: {
+    doctorId: number;
+    startsAt: Date;
+    patientName: string;
+    patientPhone: string;
+    patientEmail?: string;
+    emailCode?: string; // patients must prove the email is theirs; staff bookings don't need it
+  },
   opts: { now?: Date; source?: Source } = {},
 ) {
   const now = opts.now ?? new Date();
   const source = opts.source ?? "button";
   const patientName = cleanName(input.patientName);
   const patientPhone = cleanPhone(input.patientPhone);
+  let verified: { email: string; codeId: number } | null = null;
+  if (source !== "staff") {
+    if (!input.patientEmail || !input.emailCode) throw badRequest("Please confirm your email with the code we send you.", "bad_code");
+    verified = await checkEmailCode(input.patientEmail, input.emailCode, now);
+  }
   const slot = await requireOpenSlot(input.doctorId, input.startsAt, now);
 
   for (let attempt = 0; attempt < 5; attempt++) {
     try {
-      return await db.transaction(async (tx) => {
+      const row = await db.transaction(async (tx) => {
         if (source !== "staff") {
           // Lock this phone number for the rest of the transaction, so two
           // requests at once can't both squeeze past the limit.
@@ -124,6 +138,7 @@ export async function bookAppointment(
             doctorId: input.doctorId,
             patientName,
             patientPhone,
+            patientEmail: verified?.email ?? null,
             startsAt: slot.startsAt,
             endsAt: slot.endsAt,
             source,
@@ -131,6 +146,11 @@ export async function bookAppointment(
           .returning();
         return row;
       });
+      if (verified) {
+        await markCodeUsed(verified.codeId, now);
+        await sendConfirmation(row.id).catch((e) => console.error("Confirmation email failed", e));
+      }
+      return row;
     } catch (err) {
       const code = pgErrorCode(err);
       if (code === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN, "slot_unavailable"); // the DB said no
@@ -217,4 +237,21 @@ export async function publicBookingView(appointmentId: number) {
     .where(eq(appointments.id, appointmentId));
   if (!row) throw notFound("Booking not found.");
   return row;
+}
+
+/** "You're booked" email with the code. A failed email never undoes the booking. */
+async function sendConfirmation(appointmentId: number) {
+  const [a] = await db
+    .select({ email: appointments.patientEmail, code: appointments.bookingCode, startsAt: appointments.startsAt,
+              name: appointments.patientName, doctor: doctors.name, fee: doctors.feeInr })
+    .from(appointments)
+    .innerJoin(doctors, eq(appointments.doctorId, doctors.id))
+    .where(eq(appointments.id, appointmentId));
+  if (!a?.email) return;
+  const when = `${formatDate(localDateOf(a.startsAt))} at ${formatClock(a.startsAt)}`;
+  await sendEmail({
+    to: a.email,
+    subject: `Booked: ${a.doctor}, ${when}`,
+    text: `Hi ${a.name},\n\nYou’re booked with ${a.doctor} on ${when}.\nBooking code: ${formatBookingCode(a.code)}\nFee: ₹${a.fee}, paid at the clinic.\n\nTo change or cancel, use your booking code and mobile number on our website.\nMedical emergency? Call 112.\n\nSunrise Family Clinic`,
+  });
 }

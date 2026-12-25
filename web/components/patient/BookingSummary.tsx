@@ -11,6 +11,7 @@ export function BookingSummary(props: {
   endsAt: string | Date;
   patientName?: string;
   patientPhone?: string;
+  patientEmail?: string;
 }) {
   const start = new Date(props.startsAt);
   const end = new Date(props.endsAt);
@@ -22,6 +23,7 @@ export function BookingSummary(props: {
   if (props.feeInr !== undefined) rows.push(["Fee", `₹${props.feeInr}, paid at the clinic`]);
   if (props.patientName) rows.push(["Patient", props.patientName]);
   if (props.patientPhone) rows.push(["Phone", formatMobile(props.patientPhone)]);
+  if (props.patientEmail) rows.push(["Email", props.patientEmail]);
   return (
     <dl className="summary">
       {rows.map(([k, v]) => (
