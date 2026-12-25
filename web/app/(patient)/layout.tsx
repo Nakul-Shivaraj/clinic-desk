@@ -1,9 +1,11 @@
 import Link from "next/link";
+import { ChatWidget } from "@/components/patient/ChatWidget";
 
 export default function PatientLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="patient">
       {children}
+      <ChatWidget />
       <footer className="patient-foot">
         <div className="patient-foot-inner">
           <div className="emergency-row">

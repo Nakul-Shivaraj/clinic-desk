@@ -75,6 +75,7 @@ export default async function Home() {
             <nav className="paper margin-line ruled-nav" aria-label="Other options">
               <Link href="/chat"><span>Chat with us</span><Chevron /></Link>
               <Link href="/manage"><span>Change or cancel a booking</span><Chevron /></Link>
+              <Link href="/faq"><span>Questions and answers</span><Chevron /></Link>
               <Link href="/callback"><span>Ask the clinic to call me</span><Chevron /></Link>
             </nav>
 

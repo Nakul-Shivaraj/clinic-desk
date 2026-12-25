@@ -59,3 +59,10 @@ export async function nextFreeTimes(now = new Date()) {
     }),
   );
 }
+
+/** Public FAQ page: the active answers the chat also uses. */
+export async function listPublicFaqs() {
+  const { faqs } = await import("@/db/schema");
+  const { asc, eq } = await import("drizzle-orm");
+  return db.select({ id: faqs.id, question: faqs.question, answer: faqs.answer }).from(faqs).where(eq(faqs.active, true)).orderBy(asc(faqs.id));
+}

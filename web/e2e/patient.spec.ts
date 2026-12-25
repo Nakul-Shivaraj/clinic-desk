@@ -128,3 +128,20 @@ test("light by default; the Dark mode switch is remembered", async ({ page }) =>
   await page.getByRole("button", { name: "Dark mode" }).click();
   await expect(html).not.toHaveAttribute("data-theme", "dark");
 });
+
+test("FAQ page lists the clinic's answers", async ({ page }) => {
+  await page.goto("/");
+  await page.getByRole("link", { name: "Questions and answers" }).click();
+  await page.getByText("Is there parking at the clinic?").click();
+  await expect(page.getByText(/6 car spots in the basement/)).toBeVisible();
+});
+
+test("chat button opens a chat window on any page", async ({ page }) => {
+  await page.goto("/book");
+  await page.getByRole("button", { name: "Chat", exact: true }).click();
+  const chat = page.getByRole("dialog", { name: "Chat with the clinic" });
+  await expect(chat).toBeVisible();
+  await expect(chat.getByText("Chat is waking up, buttons work now.")).toBeVisible(); // the AI is off in tests
+  await page.keyboard.press("Escape");
+  await expect(chat).toBeHidden();
+});

@@ -22,7 +22,7 @@ function load(): { threadId: string; messages: Msg[]; quick: string[] } {
   return { threadId: crypto.randomUUID(), messages: [GREETING], quick: [] };
 }
 
-export function ChatBox() {
+export function ChatBox({ variant = "page" }: { variant?: "page" | "widget" }) {
   const [threadId, setThreadId] = useState<string | null>(null);
   const [messages, setMessages] = useState<Msg[]>([GREETING]);
   const [quick, setQuick] = useState<string[]>([]);
@@ -36,6 +36,8 @@ export function ChatBox() {
   const [listening, setListening] = useState(false);
   const [readAloud, setReadAloud] = useState(false);
   const recognition = useRef<ReturnType<typeof makeRecognition>>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [fromVoice, setFromVoice] = useState(false); // the text in the box came from the mic
 
   useEffect(() => {
     setMicSupported(makeRecognition() !== null);
@@ -64,12 +66,17 @@ export function ChatBox() {
     if (!r) return;
     recognition.current = r;
     stopSpeaking();
+    setFromVoice(false);
     setError(null);
     r.onresult = (e) => {
       const result = e.results[e.results.length - 1];
       const text = result[0].transcript;
       setInput(text);
-      if (result.isFinal) send(text, true); // spoken message: the reply is read aloud too
+      if (result.isFinal) {
+        // Don't send yet: let the patient check (and fix) what was heard, then press Send.
+        setFromVoice(true);
+        setTimeout(() => inputRef.current?.focus(), 0);
+      }
     };
     r.onerror = (e) => {
       setError(e.error === "not-allowed" ? "Please allow the microphone to talk to the chat." : "Sorry, I couldn’t hear that. Please try again or type.");
@@ -115,7 +122,7 @@ export function ChatBox() {
     };
   }, [status]);
 
-  async function send(text: string, spoken = false) {
+  async function send(text: string, spoken = fromVoice) {
     const clean = text.trim();
     if (!clean || !threadId || busy) return;
     stopSpeaking();
@@ -152,7 +159,7 @@ export function ChatBox() {
   }
 
   return (
-    <div className="chat">
+    <div className={variant === "widget" ? "chat chat-widget-body" : "chat"}>
       {status === "waking" && (
         <div className="waking" role="status">
           <p>
@@ -190,11 +197,15 @@ export function ChatBox() {
       {error && <p className="msg-error" role="alert">{error}</p>}
 
       <form className="chat-form" onSubmit={onSubmit}>
-        <label className="sr-only" htmlFor="chat-input">Your message</label>
+        <label className="sr-only" htmlFor={variant === "widget" ? "chat-input-widget" : "chat-input"}>Your message</label>
         <input
-          id="chat-input"
+          id={variant === "widget" ? "chat-input-widget" : "chat-input"}
+          ref={inputRef}
           value={input}
-          onChange={(e) => setInput(e.target.value)}
+          onChange={(e) => {
+            setInput(e.target.value);
+            if (!e.target.value) setFromVoice(false);
+          }}
           maxLength={600}
           autoComplete="off"
           placeholder={status === "ready" ? "Type your message" : "Chat is waking up…"}
@@ -217,6 +228,9 @@ export function ChatBox() {
         <button type="submit" disabled={status !== "ready" || busy || !input.trim()}>Send</button>
       </form>
       {listening && <p className="hint" role="status" style={{ margin: 0 }}>Listening… speak now (Indian English).</p>}
+      {fromVoice && !listening && input && (
+        <p className="hint" role="status" style={{ margin: 0 }}>Check what we heard. Fix any words, then press Send.</p>
+      )}
       <div className="form-actions" style={{ marginTop: 0 }}>
         <button type="button" className="quiet new-chat" onClick={newChat}>Start a new chat</button>
         {speechSupported && (
@@ -228,7 +242,9 @@ export function ChatBox() {
           </button>
         )}
       </div>
-      {micSupported && <p className="hint" style={{ margin: 0 }}>Voice uses your browser’s speech service, so avoid saying anything private.</p>}
+      {micSupported && variant === "page" && (
+        <p className="hint" style={{ margin: 0 }}>Voice uses your browser’s speech service, so avoid saying anything private.</p>
+      )}
     </div>
   );
 }
