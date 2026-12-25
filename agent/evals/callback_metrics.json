@@ -1,0 +1,8 @@
+{
+  "held_out_accuracy": 0.72,
+  "held_out_macro_f1": 0.7,
+  "examples": 186,
+  "confident_share": 0.849,
+  "confident_accuracy": 0.782,
+  "features": 4040
+}

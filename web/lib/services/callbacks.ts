@@ -4,6 +4,7 @@ import { db } from "@/lib/db";
 import { badRequest, notFound } from "@/lib/errors";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { BOOKING_STAFF, requireRole, type SessionUser } from "@/lib/roles";
+import { CALLBACK_PRIORITY, classifyCallback, type CallbackCategory } from "@/lib/ml/callbackModel";
 
 /** Public: a patient (or the AI, later) asks for a staff call-back. */
 export async function createCallback(input: {
@@ -21,18 +22,25 @@ export async function createCallback(input: {
   if (!reason || reason.length > 500) throw badRequest("Please add a short reason (max 500 characters).");
   const [row] = await db
     .insert(callbacks)
-    .values({ patientName: name, patientPhone: phone, reason, source: input.source, appointmentId: input.appointmentId })
+    .values({
+      patientName: name, patientPhone: phone, reason, source: input.source, appointmentId: input.appointmentId,
+      ...(() => {
+        const c = classifyCallback(reason); // sorted by the ML model, so urgent ones come first
+        return { category: c.category, categoryConfidence: c.confidence };
+      })(),
+    })
     .returning();
   return row;
 }
 
+/** Open call-backs, most important first: questions for the doctor, complaints, changes... then oldest first. */
 export async function listOpenCallbacks(user: SessionUser) {
   requireRole(user, BOOKING_STAFF);
-  return db
-    .select()
-    .from(callbacks)
-    .where(eq(callbacks.status, "open"))
-    .orderBy(asc(callbacks.createdAt));
+  const rows = await db.select().from(callbacks).where(eq(callbacks.status, "open")).orderBy(asc(callbacks.createdAt));
+  const rank = (c: CallbackCategory) => CALLBACK_PRIORITY.indexOf(c);
+  return rows
+    .map((r) => ({ ...r, category: (r.category ?? classifyCallback(r.reason).category) as CallbackCategory }))
+    .sort((a, b) => rank(a.category) - rank(b.category) || a.createdAt.getTime() - b.createdAt.getTime());
 }
 
 export async function markCallbackDone(user: SessionUser, id: number, now = new Date()) {

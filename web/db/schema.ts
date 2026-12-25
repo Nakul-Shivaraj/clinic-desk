@@ -8,6 +8,7 @@ import {
   pgEnum,
   pgTable,
   primaryKey,
+  real,
   serial,
   smallint,
   text,
@@ -167,6 +168,8 @@ export const callbacks = pgTable(
     reason: text().notNull(),
     source: requestSource().notNull(),
     status: callbackStatus().notNull().default("open"),
+    category: text(), // set by the call-back sorting model (lib/ml/callbackModel.ts)
+    categoryConfidence: real("category_confidence"),
     appointmentId: integer("appointment_id").references(() => appointments.id, {
       onDelete: "set null",
     }),

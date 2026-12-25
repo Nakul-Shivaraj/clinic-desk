@@ -43,6 +43,12 @@ async def lifespan(app: FastAPI):
 
     warm = asyncio.create_task(warm_up())
     async with postgres_checkpointer(settings.database_url) as saver:
+        # Counts for the staff analytics page: who answered each message. No message text is stored.
+        async with faq_pool.connection() as conn:
+            await conn.execute("""create table if not exists agent.chat_turns (
+                id bigserial primary key, created_at timestamptz not null default now(),
+                source text not null, kind text not null)""")
+        app.state.stats_pool = faq_pool
         router = IntentRouter()  # trains in about a second
         app.state.graph = build_graph(first, api, saver, fallback_llms=rest, faq=faq, router=router)
         try:
@@ -74,4 +80,11 @@ async def health():
 @app.post("/chat", dependencies=[Depends(require_key)])
 async def chat(body: ChatIn):
     text = re.sub(r"\s+", " ", body.message).strip()
-    return await chat_turn(app.state.graph, body.thread_id, text)
+    result = await chat_turn(app.state.graph, body.thread_id, text)
+    try:  # best effort: analytics must never break the chat
+        async with app.state.stats_pool.connection() as conn:
+            await conn.execute("insert into agent.chat_turns (source, kind) values (%s, %s)",
+                               (result.get("source", "ai"), result.get("kind", "ai")))
+    except Exception:
+        logging.getLogger("clinic.stats").warning("Could not record chat stats", exc_info=True)
+    return result

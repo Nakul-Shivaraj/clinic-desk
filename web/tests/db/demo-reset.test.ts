@@ -29,6 +29,6 @@ describe("daily demo reset", () => {
     const { rows } = await db.execute<{ staff: number; callbacks: number }>(
       sql`select (select count(*)::int from staff_users) as staff, (select count(*)::int from callbacks) as callbacks`,
     );
-    expect(rows[0]).toEqual({ staff: 5, callbacks: 2 });
+    expect(rows[0]).toEqual({ staff: 5, callbacks: 3 });
   }, 180_000);
 });

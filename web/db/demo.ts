@@ -1,11 +1,13 @@
 // Fills the database with fresh FAKE demo data, relative to today.
 // Used by `npm run db:seed` and by the daily reset (app/api/cron/reset-demo).
-import { scheduleExceptions } from "@/db/schema";
+import { and, eq, sql } from "drizzle-orm";
+import { appointments, doctorHours, scheduleExceptions } from "@/db/schema";
+import { generateBookingCode } from "@/lib/code";
 import { resetDatabase, seedBase } from "@/db/seed-data";
 import { db } from "@/lib/db";
 import { bookAppointment, findOpenSlots } from "@/lib/services/booking";
 import { createCallback } from "@/lib/services/callbacks";
-import { addDays, todayLocal, weekdayOf } from "@/lib/time";
+import { addDays, localToUtc, parseTime, todayLocal, weekdayOf } from "@/lib/time";
 
 const PATIENTS = [
   ["Ravi Kumar", "9000000101"], ["Lakshmi Narayan", "9000000102"], ["Arjun Hegde", "9000000103"],
@@ -50,6 +52,19 @@ export async function seedDemo(password: string, now = new Date()) {
     { date: "2027-01-26", doctorId: null, kind: "closed", note: "Republic Day" },
   ]);
 
+  // Past two weeks of (fake) visits, so the Analytics page has something to show.
+  count += await seedHistory(Object.values(doctors), today);
+  // Spread when the upcoming bookings were made, and through which channel.
+  await db.execute(sql`
+    update appointments set
+      created_at = least(now(), starts_at - ((id % 4) + 1) * interval '1 day'),
+      source = (case id % 3 when 0 then 'button' when 1 then 'chat' else 'staff' end)::request_source
+    where starts_at >= now()`);
+
+  await createCallback({
+    patientName: "Kiran Shetty", patientPhone: "9000000203", source: "button",
+    reason: "Please move my appointment to Monday evening.",
+  });
   await createCallback({
     patientName: "Anand Rao", patientPhone: "+91 90000 00201", source: "chat",
     reason: "Asked a question about a medicine. Told to ask the doctor; wants a call-back.",
@@ -60,4 +75,36 @@ export async function seedDemo(password: string, now = new Date()) {
   });
 
   return { bookings: count };
+}
+
+const SOURCES = ["button", "button", "chat", "staff", "chat", "button"] as const;
+
+/** Visits over the last 14 days, inserted directly (the booking rules don't allow past times). */
+async function seedHistory(doctors: { id: number; slotMinutes: number }[], today: string) {
+  let n = 0;
+  for (let d = 1; d <= 14; d++) {
+    const date = addDays(today, -d);
+    for (const doc of doctors) {
+      const [hours] = await db.select().from(doctorHours)
+        .where(and(eq(doctorHours.doctorId, doc.id), eq(doctorHours.weekday, weekdayOf(date))));
+      if (!hours) continue;
+      const visits = 2 + ((d + doc.id) % 4);
+      for (let i = 0; i < visits; i++) {
+        const start = parseTime(hours.startsAt) + i * 2 * doc.slotMinutes;
+        if (start + doc.slotMinutes > parseTime(hours.endsAt)) break;
+        const startsAt = localToUtc(date, start);
+        const [name, phone] = PATIENTS[(d + i + doc.id) % PATIENTS.length];
+        const cancelled = (d * 7 + i + doc.id) % 10 === 0;
+        await db.insert(appointments).values({
+          bookingCode: generateBookingCode(), doctorId: doc.id, patientName: name, patientPhone: phone,
+          startsAt, endsAt: new Date(startsAt.getTime() + doc.slotMinutes * 60_000),
+          status: cancelled ? "cancelled" : "booked", cancelledAt: cancelled ? startsAt : null,
+          source: SOURCES[(d + i) % SOURCES.length],
+          createdAt: new Date(startsAt.getTime() - (((i + d) % 4) + 1) * 86_400_000),
+        });
+        n++;
+      }
+    }
+  }
+  return n;
 }

@@ -2,7 +2,9 @@ import { redirect } from "next/navigation";
 import { ApiButton } from "@/components/ApiButton";
 import { AppointmentTable } from "@/components/AppointmentTable";
 import { DayPicker } from "@/components/DayPicker";
+import { StaffBookingForm } from "@/components/StaffBookingForm";
 import { getCurrentUser } from "@/lib/auth";
+import { CALLBACK_LABELS } from "@/lib/ml/callbackModel";
 import { formatMobile } from "@/lib/phone";
 import { BOOKING_STAFF } from "@/lib/roles";
 import { listDoctorsWithHours } from "@/lib/services/admin";
@@ -42,6 +44,10 @@ export default async function ReceptionPage(props: {
 
       <div className="cols">
         <section className="panel col-main" aria-label="Bookings for the day">
+          <details className="new-booking">
+            <summary>New booking (phone call or walk-in)</summary>
+            <StaffBookingForm doctors={doctors.map((d) => ({ id: d.id, name: d.name, specialty: d.specialty }))} />
+          </details>
           <DayPicker path="/dashboard/reception" date={date} today={today} />
           <form method="get" className="filter">
             <input type="hidden" name="date" value={date} />
@@ -62,13 +68,14 @@ export default async function ReceptionPage(props: {
 
         <section className="col-side" aria-labelledby="cb-h">
           <h2 id="cb-h" style={{ marginTop: 0 }}>Phone messages</h2>
+          {callbacks.length > 1 && <p className="hint" style={{ marginTop: -6 }}>Sorted by a small ML model: questions for the doctor and complaints first.</p>}
           {callbacks.length === 0 ? (
             <p className="empty">No one is waiting for a call-back.</p>
           ) : (
             <ul className="messages">
               {callbacks.map((c) => (
                 <li key={c.id} className="paper margin-line message">
-                  <span className="message-label">Please call back</span>
+                  <span className={`message-label cat-${c.category}`}>{CALLBACK_LABELS[c.category]}</span>
                   <div className="message-top">
                     <strong>{c.patientName}</strong>
                     <a href={`tel:+91${c.patientPhone}`} className="num">{formatMobile(c.patientPhone)}</a>

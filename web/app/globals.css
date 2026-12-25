@@ -195,7 +195,7 @@ summary { cursor: pointer; font-weight: 700; color: var(--accent); }
 .flow h2:focus { outline: none; }
 .choice-list { display: grid; gap: 12px; }
 .choice {
-  display: grid; gap: 2px; justify-items: start; text-align: left; width: 100%; padding: 14px 16px; min-height: 64px;
+  display: grid; gap: 2px; justify-items: start; justify-content: stretch; text-align: left; width: 100%; padding: 14px 16px; min-height: 64px;
   background: var(--paper); color: var(--ink); border: 2px solid var(--line); border-radius: 12px; box-shadow: 0 4px 0 var(--line); font-weight: 400;
 }
 .choice:hover { border-color: var(--accent); }
@@ -412,3 +412,44 @@ summary { cursor: pointer; font-weight: 700; color: var(--accent); }
 .faq-list summary { min-height: 52px; display: flex; align-items: center; color: var(--ink); font-weight: 700; padding: 8px 0; }
 .faq-list summary::marker { color: var(--accent); }
 .faq-list details p { margin: 0 0 14px; color: var(--ink); }
+
+/* Call-back categories (from the sorting model) */
+.message-label { justify-self: start; padding: 1px 8px; border-radius: 999px; background: var(--rule); color: var(--accent); }
+.message-label.cat-medical { background: var(--accent); color: var(--paper); }
+.message-label.cat-complaint { background: var(--danger-bg); color: var(--danger-ink); }
+
+/* Reception: new booking */
+.new-booking { margin: 0 0 14px; padding: 10px 14px; border: 2px dashed var(--line); border-radius: 10px; }
+.new-booking[open] { border-style: solid; }
+.new-booking summary { min-height: 40px; display: flex; align-items: center; }
+.staff-book { display: grid; gap: 12px; margin-top: 10px; }
+.staff-book > label { max-width: 24rem; }
+
+/* Analytics */
+.stat-grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.stat { display: grid; gap: 4px; }
+.stat .big-num { font-size: 2.6rem; color: var(--accent); }
+.stat span:last-child { color: var(--muted); }
+.legend { display: flex; align-items: center; gap: 6px 14px; flex-wrap: wrap; color: var(--muted); font-size: 0.9rem; margin-bottom: 8px; }
+.key { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: -8px; }
+.k-button { background: var(--accent); }
+.k-chat { background: var(--saffron); }
+.k-staff { background: var(--margin); }
+.bars { display: flex; align-items: flex-end; gap: 6px; height: 200px; padding-top: 8px; margin-bottom: 22px; }
+.bar-col { flex: 1; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; min-width: 0; }
+.bar { width: 100%; max-width: 34px; display: flex; flex-direction: column; border-radius: 4px 4px 0 0; overflow: hidden; min-height: 0; border-bottom: 2px solid var(--line); }
+.bar .seg { display: block; flex-basis: 0; min-height: 0; }
+.bar-label { font-size: 0.75rem; color: var(--muted); margin-top: 4px; line-height: 1; }
+.hbar { display: grid; grid-template-columns: minmax(7rem, 1fr) 2fr auto; align-items: center; gap: 10px; min-height: 36px; }
+.hbar-track { height: 12px; background: var(--rule); border-radius: 6px; overflow: hidden; }
+.hbar-fill { display: block; height: 100%; border-radius: 6px; }
+
+/* First-time booking tour */
+.tour-spot { position: fixed; z-index: 30; border-radius: 14px; pointer-events: none; box-shadow: 0 0 0 9999px rgba(6, 30, 32, 0.5); outline: 3px solid var(--saffron); transition: top 0.2s, left 0.2s, width 0.2s, height 0.2s; }
+.tour-tip { position: fixed; z-index: 31; width: min(320px, calc(100vw - 24px)); padding: 14px 16px; border-radius: 14px; background: var(--paper); color: var(--ink); box-shadow: 0 12px 32px rgba(6, 30, 32, 0.35); }
+.tour-tip p { margin: 6px 0 12px; font-weight: 600; }
+.tour-count { font-size: 0.8rem; font-weight: 800; color: var(--accent); }
+.tour-actions { display: flex; align-items: center; gap: 10px; }
+.tour-actions button:not(.plain) { min-height: 40px; }
+.tour-replay { float: right; min-height: 32px; font-size: 0.9rem; }
+@media (prefers-reduced-motion: reduce) { .tour-spot { transition: none; } }

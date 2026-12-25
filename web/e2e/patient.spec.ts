@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, skipTour, test } from "./fixtures";
 import { localDateOf } from "@/lib/time";
 import { bookFirstOpenSlot, bookingsForPhone, bookUpToCheck, login, resetDb } from "./helpers";
 
@@ -34,8 +34,11 @@ test("patient books with buttons, gets a code, and reception sees it", async ({ 
 });
 
 test("two people confirm the same slot at once: exactly one gets it", async ({ browser }) => {
-  const a = await (await browser.newContext()).newPage();
-  const b = await (await browser.newContext()).newPage();
+  const [ca, cb] = [await browser.newContext(), await browser.newContext()];
+  await skipTour(ca);
+  await skipTour(cb);
+  const a = await ca.newPage();
+  const b = await cb.newPage();
   await bookUpToCheck(a, "Dr. Anita Rao", "Person A", "9000000001");
   await bookUpToCheck(b, "Dr. Anita Rao", "Person B", "9000000002");
 
@@ -144,4 +147,41 @@ test("chat button opens a chat window on any page", async ({ page }) => {
   await expect(chat.getByText("Chat is waking up, buttons work now.")).toBeVisible(); // the AI is off in tests
   await page.keyboard.press("Escape");
   await expect(chat).toBeHidden();
+});
+
+test("first-time booking tour: tips, skip, and replay", async ({ browser }) => {
+  const page = await (await browser.newContext()).newPage(); // a new visitor: tour not seen yet
+  await page.goto("/book");
+  const tip = page.getByRole("dialog", { name: /Booking tip/ });
+  await expect(tip).toContainText("Pick the doctor");
+  await tip.getByRole("button", { name: "Got it" }).click();
+  await expect(tip).toBeHidden();
+  await page.getByRole("button", { name: /Dr. Anita Rao/ }).click();
+  await expect(tip).toContainText("Pick a day");
+  await tip.getByRole("button", { name: "Skip tips" }).click();
+  await expect(tip).toBeHidden();
+  await page.reload();
+  await expect(page.getByRole("button", { name: /Dr. Anita Rao/ })).toBeVisible();
+  await expect(tip).toBeHidden(); // remembered
+  await page.getByRole("button", { name: "Show me how" }).click();
+  await expect(tip).toContainText("Pick the doctor");
+});
+
+test("reception books a walk-in", async ({ page }) => {
+  await login(page, "reception@sunrise.test");
+  await page.getByText("New booking (phone call or walk-in)").click();
+  await page.getByRole("combobox", { name: /^Doctor/ }).first().selectOption({ label: "Dr. Anita Rao, General Physician" });
+  await page.getByRole("group", { name: "Available days" }).getByRole("button").first().click();
+  await page.getByRole("group", { name: "Available times" }).getByRole("button").first().click();
+  await page.getByLabel("Patient name").fill("Walk In Test");
+  await page.getByLabel("Mobile number").fill("90000 55555");
+  await page.getByRole("button", { name: "Book appointment" }).click();
+  await expect(page.getByText(/Booked Walk In Test\. Booking code/)).toBeVisible();
+});
+
+test("staff analytics page", async ({ page }) => {
+  await login(page, "admin@sunrise.test");
+  await page.getByRole("link", { name: "Analytics" }).click();
+  await expect(page.getByRole("heading", { name: /Analytics, last 14 days/ })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Bookings made per day" })).toBeVisible();
 });

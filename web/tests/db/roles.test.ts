@@ -77,3 +77,16 @@ describe("admin", () => {
     expect(await statusOf(() => createStaffUser(t.admin, { ...newStaff, email: "reception@sunrise.test" }))).toBe(409);
   });
 });
+
+describe("reception booking for phone calls and walk-ins", () => {
+  it("reception books without an email code; doctors can't", async () => {
+    const { staffBookAppointment } = await import("@/lib/services/appointments-staff");
+    const { sentEmails } = await import("@/lib/email");
+    sentEmails.length = 0;
+    const input = { doctorId: t.doctors.anita.id, startsAt: at(MON, "11:00"), patientName: "Walk In", patientPhone: "9000000077", patientEmail: "walkin@example.com" };
+    const b = await staffBookAppointment(t.reception, input, NOW);
+    expect(b.patientName).toBe("Walk In");
+    expect(sentEmails.some((e) => e.to === "walkin@example.com" && e.subject.startsWith("Booked"))).toBe(true);
+    expect(await statusOf(() => staffBookAppointment(t.drAnita, { ...input, startsAt: at(MON, "11:15") }, NOW))).toBe(403);
+  });
+});

@@ -2,6 +2,8 @@
 
 An AI front desk for small clinics in India. Patients book, change or cancel appointments with simple buttons or by chatting with an AI. Staff get a dashboard. Runs entirely on free tiers.
 
+<p><img src="docs/demo.gif" alt="30-second tour: home page, guided booking with an emailed code, the booked slip, the chat pop-up answering a question, the reception dashboard and analytics" width="880"></p>
+
 **Live demo:** https://clinic-desk-five.vercel.app
 Staff demo logins are on the [login page](https://clinic-desk-five.vercel.app/login) (fake data, resets every night). The chat can take about a minute to wake up on free hosting; the buttons always work.
 
@@ -22,10 +24,11 @@ Small clinics take bookings by phone. Calls get missed when the desk is busy or 
 
 ## What it does
 
-- **Patients:** book with buttons, chat or voice (speak to the chat and hear replies read aloud), confirm with a code sent to their email, get a confirmation and a reminder the evening before, change or cancel with booking code + phone, see hours, doctors and fees, ask for a call-back.
-- **Reception:** daily bookings, call-back list, and a warning list of bookings that clash with a doctor's leave.
+- **Patients:** book with buttons (with a first-time guided tour), chat or voice (speak, check the words, then send; replies can be read aloud), or the chat pop-up on any page. Confirm with a code sent to their email, get a confirmation and a reminder the evening before, change or cancel with booking code + phone, read the FAQ page, ask for a call-back.
+- **Reception:** daily bookings, booking for phone calls and walk-ins, call-backs sorted by an ML model (questions for the doctor and complaints first), and a warning list of bookings that clash with a doctor's leave.
+- **Analytics** (admin and reception): bookings per day by channel, cancellations, the week ahead per doctor, call-backs by topic, and how many chat messages were answered without the AI.
 - **Doctor:** their own schedule only.
-- **Admin:** doctors, weekly hours, holidays and leave, staff logins.
+- **Admin:** doctors, weekly hours, holidays and leave, FAQ answers, staff logins.
 
 ## How it works
 
@@ -50,6 +53,7 @@ All booking rules live in one place, the Next.js API. The AI can only act throug
 - **No medical advice.** Refused by the prompt, with a code check on the AI's replies as a safety net.
 - **FAQ answers with RAG, without guessing.** Questions like parking, payment, insurance or a doctor's background are answered only from the clinic's FAQ table, found with pgvector and Gemini embeddings. If nothing matches closely enough, the chat says it doesn't know and offers a staff call-back. Admins edit FAQs on the Setup page and they are re-embedded automatically. Hours, fees and slots never come from RAG, only from exact database lookups.
 - **ML intent router saves the free AI quota.** A small scikit-learn model (TF-IDF + logistic regression) answers simple questions (hours, doctors and fees, address, FAQs, greetings) straight from exact clinic data, without calling Gemini. It only acts when confident, never on medical, booking or detail messages, and runs after the safety check. On held-out examples it picks the right answer about 95% of the time it acts (`uv run python -m app.router_eval`).
+- **Call-back sorting model, trained in Python, served in TypeScript.** A scikit-learn model (word and character TF-IDF + logistic regression) sorts call-back requests into 7 topics. Its weights are exported to JSON and the web app runs the same maths itself, so sorting works even while the AI server sleeps; a test checks the TypeScript probabilities match Python's to 4 decimals (`uv run python -m app.callback_model`).
 - **Email verification.** Patients confirm a new booking with a 6-digit code sent to their email (valid 10 minutes, 5 tries, stored only as a salted hash), so nobody can book with an email that isn't theirs.
 - **Rate limits** on login, codes, booking, booking look-ups, call-backs and chat, counted in Postgres. They stop password guessing, booking-code guessing and bots burning the free AI quota.
 - **Privacy-safe error tracking.** Sentry on the web app and the agent, with phone numbers, emails, cookies, request bodies and local variables stripped before anything leaves.

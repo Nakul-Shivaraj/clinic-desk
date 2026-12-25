@@ -96,3 +96,14 @@ describe("rate limits", () => {
     expect(await statusOf(() => rateLimit([{ key: "test:ip:5.6.7.8", max: 3, windowSeconds: 600 }], NOW))).toBe("no error");
   });
 });
+
+describe("call-back sorting", () => {
+  it("labels call-backs and lists questions for the doctor and complaints first", async () => {
+    const { createCallback, listOpenCallbacks } = await import("@/lib/services/callbacks");
+    await createCallback({ patientName: "A", patientPhone: "9000000001", reason: "Wants to know if there is parking", source: "button" });
+    await createCallback({ patientName: "B", patientPhone: "9000000002", reason: "Please move my appointment to Monday", source: "button" });
+    await createCallback({ patientName: "C", patientPhone: "9000000003", reason: "Wants to ask the doctor about a medicine", source: "chat" });
+    const list = await listOpenCallbacks(t.reception);
+    expect(list.map((c) => c.category)).toEqual(["medical", "change", "other"]);
+  });
+});

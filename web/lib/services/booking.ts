@@ -10,7 +10,7 @@ import { buildSlots, dayRulesFor, effectiveWindows, MAX_DAYS_AHEAD, type Slot } 
 import { addDays, formatClock, formatDate, isValidDate, localDateOf, localToUtc, todayLocal } from "@/lib/time";
 import { loadScheduleData } from "@/lib/services/schedule-rules";
 import { checkEmailCode, markCodeUsed } from "@/lib/services/verification";
-import { sendEmail } from "@/lib/email";
+import { normalizeEmail, sendEmail } from "@/lib/email";
 
 type Source = "button" | "chat" | "staff";
 
@@ -106,9 +106,14 @@ export async function bookAppointment(
   const patientName = cleanName(input.patientName);
   const patientPhone = cleanPhone(input.patientPhone);
   let verified: { email: string; codeId: number } | null = null;
+  let staffEmail: string | null = null;
   if (source !== "staff") {
     if (!input.patientEmail || !input.emailCode) throw badRequest("Please confirm your email with the code we send you.", "bad_code");
     verified = await checkEmailCode(input.patientEmail, input.emailCode, now);
+  } else if (input.patientEmail?.trim()) {
+    // Reception booking by phone or at the desk: email is optional and not code-checked.
+    staffEmail = normalizeEmail(input.patientEmail);
+    if (!staffEmail) throw badRequest("Please enter a valid email address, or leave it empty.");
   }
   const slot = await requireOpenSlot(input.doctorId, input.startsAt, now);
 
@@ -138,7 +143,7 @@ export async function bookAppointment(
             doctorId: input.doctorId,
             patientName,
             patientPhone,
-            patientEmail: verified?.email ?? null,
+            patientEmail: verified?.email ?? staffEmail,
             startsAt: slot.startsAt,
             endsAt: slot.endsAt,
             source,
@@ -146,10 +151,8 @@ export async function bookAppointment(
           .returning();
         return row;
       });
-      if (verified) {
-        await markCodeUsed(verified.codeId, now);
-        await sendConfirmation(row.id).catch((e) => console.error("Confirmation email failed", e));
-      }
+      if (verified) await markCodeUsed(verified.codeId, now);
+      if (row.patientEmail) await sendConfirmation(row.id).catch((e) => console.error("Confirmation email failed", e));
       return row;
     } catch (err) {
       const code = pgErrorCode(err);

@@ -36,6 +36,13 @@
       "when": 1798078591308,
       "tag": "0004_email_codes_rate_limits",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798233451063,
+      "tag": "0005_callback_category",
+      "breakpoints": true
     }
   ]
 }

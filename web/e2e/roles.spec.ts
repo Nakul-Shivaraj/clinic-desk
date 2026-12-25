@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test } from "./fixtures";
 import { login, resetDb } from "./helpers";
 
 let ids: Awaited<ReturnType<typeof resetDb>>;

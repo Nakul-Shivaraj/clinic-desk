@@ -91,3 +91,15 @@ export async function listFlaggedAppointments(user: SessionUser, now = new Date(
     return !fitsWindows(windows, start, end);
   });
 }
+
+/** Reception books for a patient on the phone or at the desk (no email code needed). */
+export async function staffBookAppointment(
+  user: SessionUser,
+  input: { doctorId: number; startsAt: Date; patientName: string; patientPhone: string; patientEmail?: string },
+  now = new Date(),
+) {
+  requireRole(user, BOOKING_STAFF);
+  const { bookAppointment, publicBookingView } = await import("@/lib/services/booking");
+  const appt = await bookAppointment(input, { now, source: "staff" });
+  return publicBookingView(appt.id);
+}

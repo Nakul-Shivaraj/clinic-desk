@@ -8,6 +8,7 @@ export function StaffNav({ role }: { role: Role }) {
   const links = [
     ...(role === "admin" ? [{ href: "/dashboard/admin", label: "Setup" }] : []),
     ...(role !== "doctor" ? [{ href: "/dashboard/reception", label: "Bookings" }] : []),
+    ...(role !== "doctor" ? [{ href: "/dashboard/analytics", label: "Analytics" }] : []),
     ...(role === "doctor" ? [{ href: "/dashboard/doctor", label: "My schedule" }] : []),
   ];
   return (

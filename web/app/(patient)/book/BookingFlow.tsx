@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { BookingSummary, Slip, stampDate } from "@/components/patient/BookingSummary";
+import { BookingTour, useTour } from "@/components/patient/BookingTour";
 import { SlotPicker } from "@/components/patient/SlotPicker";
 import { useStepFocus } from "@/components/patient/useStepFocus";
 import { callApi, type PublicBooking, type SlotDTO } from "@/lib/client-api";
@@ -33,6 +34,7 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
   const [busy, setBusy] = useState(false);
   const [booking, setBooking] = useState<PublicBooking | null>(null);
   const heading = useStepFocus(step);
+  const tour = useTour();
 
   function go(next: Step) {
     setError(null);
@@ -91,6 +93,10 @@ export function BookingFlow({ doctors, initialDoctorId }: { doctors: Doctor[]; i
 
   return (
     <div className="flow">
+      {tour.active && step !== "done" && <BookingTour key={String(tour.active)} step={step} onFinish={tour.finish} />}
+      {step !== "done" && !tour.active && (
+        <button type="button" className="plain tour-replay" onClick={tour.replay}>Show me how</button>
+      )}
       {step !== "done" && (
         <ol className="steps" aria-label="Progress">
           {(["doctor", "time", "details", "check"] as const).map((s, i) => (
