@@ -34,30 +34,41 @@ export async function getClinicInfo() {
   };
 }
 
+// The board is cached for 30 seconds per server instance (it's on every home page visit);
+// a booking, move or cancel on this instance clears it straight away.
+let boardCache: { key: string; at: number; value: Awaited<ReturnType<typeof computeBoard>> } | null = null;
+const BOARD_TTL_MS = 30_000;
+
+export function clearBoardCache() {
+  boardCache = null;
+}
+
 /** For the home page board: each doctor's next free time (today) or next free day. */
-export async function nextFreeTimes(now = new Date()) {
-  const { findOpenDays, findOpenSlots } = await import("@/lib/services/booking");
-  const { formatClock, todayLocal, weekdayOf, WEEKDAY_NAMES } = await import("@/lib/time");
-  const info = await getClinicInfo();
+export async function nextFreeTimes(info?: Awaited<ReturnType<typeof getClinicInfo>>, now = new Date()) {
+  const { todayLocal } = await import("@/lib/time");
+  const key = todayLocal(now);
+  if (boardCache && boardCache.key === key && now.getTime() - boardCache.at < BOARD_TTL_MS) return boardCache.value;
+  const value = await computeBoard(info ?? (await getClinicInfo()), now);
+  boardCache = { key, at: now.getTime(), value };
+  return value;
+}
+
+async function computeBoard(info: Awaited<ReturnType<typeof getClinicInfo>>, now: Date) {
+  const { firstOpenSlots } = await import("@/lib/services/booking");
+  const { formatClock, localDateOf, todayLocal, weekdayOf, WEEKDAY_NAMES } = await import("@/lib/time");
   const today = todayLocal(now);
-  return Promise.all(
-    info.doctors.map(async (d) => {
-      const days = await findOpenDays(d.id, now);
-      let label = "Fully booked";
-      let value = "None";
-      let today_ = false;
-      if (days.length && days[0].date === today) {
-        const [first] = await findOpenSlots(d.id, today, now);
-        label = "Next free today";
-        value = formatClock(first.startsAt);
-        today_ = true;
-      } else if (days.length) {
-        label = "Next free";
-        value = `${WEEKDAY_NAMES[weekdayOf(days[0].date)]} ${Number(days[0].date.slice(8))}`;
-      }
-      return { id: d.id, name: d.name, specialty: d.specialty, feeInr: d.feeInr, label, value, today: today_ };
-    }),
-  );
+  const first = await firstOpenSlots(now);
+  return info.doctors.map((d) => {
+    const slot = first.get(d.id) ?? null;
+    const date = slot ? localDateOf(slot.startsAt) : null;
+    const isToday = date === today;
+    return {
+      id: d.id, name: d.name, specialty: d.specialty, feeInr: d.feeInr,
+      label: !slot ? "Fully booked" : isToday ? "Next free today" : "Next free",
+      value: !slot ? "None" : isToday ? formatClock(slot.startsAt) : `${WEEKDAY_NAMES[weekdayOf(date!)]} ${Number(date!.slice(8))}`,
+      today: isToday,
+    };
+  });
 }
 
 /** Public FAQ page: the active answers the chat also uses. */

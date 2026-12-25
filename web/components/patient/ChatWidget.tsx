@@ -1,9 +1,16 @@
 "use client";
 // Chat button on every patient page. Opens a small chat window (full screen on phones).
 // Same conversation as the Chat page, so patients can move between them.
+import dynamic from "next/dynamic";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { ChatBox } from "@/app/(patient)/chat/ChatBox";
+
+// The chat (and voice) code only downloads when someone opens the chat window,
+// so every other page stays light.
+const ChatBox = dynamic(() => import("@/app/(patient)/chat/ChatBox").then((m) => m.ChatBox), {
+  ssr: false,
+  loading: () => <p className="loading" style={{ padding: 16 }}>Opening chat…</p>,
+});
 
 export function ChatWidget() {
   const path = usePathname();
@@ -18,12 +25,15 @@ export function ChatWidget() {
 
   useEffect(() => {
     if (!open) return;
-    panel.current?.querySelector<HTMLInputElement>("input")?.focus();
+    const focus = setTimeout(() => panel.current?.querySelector<HTMLInputElement>("input")?.focus(), 300);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") close();
     };
     window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    return () => {
+      clearTimeout(focus);
+      window.removeEventListener("keydown", onKey);
+    };
   }, [open]);
 
   function close() {

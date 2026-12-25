@@ -14,7 +14,8 @@ const SPECIALTY: Record<string, string> = {
 };
 
 export default async function Home() {
-  const [info, board] = await Promise.all([getClinicInfo(), nextFreeTimes()]);
+  const info = await getClinicInfo();
+  const board = await nextFreeTimes(info);
   const today = todayLocal();
   const hours = weekTable(info.hours);
   const todayName = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"][weekdayOf(today)];

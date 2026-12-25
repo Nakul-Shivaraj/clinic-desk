@@ -223,3 +223,17 @@ describe("open days", () => {
     expect(days.at(-1)!.date <= addDays(MON, 30)).toBe(true);
   });
 });
+
+describe("home page board (one pass for all doctors)", () => {
+  it("finds the same first free time as checking each doctor separately", async () => {
+    const { firstOpenSlots } = await import("@/lib/services/booking");
+    await book(t.doctors.anita.id, at(MON, "09:00")); // take some early slots
+    await book(t.doctors.anita.id, at(MON, "09:15"));
+    const fast = await firstOpenSlots(NOW);
+    for (const doc of Object.values(t.doctors)) {
+      const days = await findOpenDays(doc.id, NOW);
+      const expected = days.length ? (await findOpenSlots(doc.id, days[0].date, NOW))[0] : null;
+      expect(fast.get(doc.id)?.startsAt.toISOString() ?? null).toBe(expected?.startsAt.toISOString() ?? null);
+    }
+  });
+});

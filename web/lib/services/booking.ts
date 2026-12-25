@@ -12,6 +12,8 @@ import { loadScheduleData } from "@/lib/services/schedule-rules";
 import { checkEmailCode, markCodeUsed } from "@/lib/services/verification";
 import { normalizeEmail, sendEmail } from "@/lib/email";
 
+const clearBoard = () => import("@/lib/services/clinic").then((m) => m.clearBoardCache()).catch(() => {});
+
 type Source = "button" | "chat" | "staff";
 
 /** Patients (buttons or chat) can hold at most this many upcoming bookings per phone. Staff are not limited. */
@@ -67,6 +69,34 @@ export async function findOpenDays(doctorId: number, now = new Date()) {
   const today = todayLocal(now);
   const byDay = await openSlotsByDay(doctorId, today, addDays(today, MAX_DAYS_AHEAD), now);
   return [...byDay].filter(([, s]) => s.length > 0).map(([date, s]) => ({ date, openSlots: s.length }));
+}
+
+/**
+ * Each active doctor's first open slot in the next 30 days, for the home page board.
+ * One pass over the schedule for all doctors: 3 queries instead of about 10 per doctor.
+ */
+export async function firstOpenSlots(now = new Date()): Promise<Map<number, Slot | null>> {
+  const today = todayLocal(now);
+  const to = addDays(today, MAX_DAYS_AHEAD);
+  const [docs, data, booked] = await Promise.all([
+    db.select({ id: doctors.id, slotMinutes: doctors.slotMinutes }).from(doctors).where(eq(doctors.active, true)),
+    loadScheduleData(today, to),
+    db
+      .select({ doctorId: appointments.doctorId, startsAt: appointments.startsAt, endsAt: appointments.endsAt })
+      .from(appointments)
+      .where(and(eq(appointments.status, "booked"), lt(appointments.startsAt, localToUtc(to, 24 * 60)), gt(appointments.endsAt, localToUtc(today, 0)))),
+  ]);
+  const result = new Map<number, Slot | null>();
+  for (const doc of docs) {
+    const mine = booked.filter((b) => b.doctorId === doc.id);
+    let first: Slot | null = null;
+    for (let date = today; date <= to && !first; date = addDays(date, 1)) {
+      const windows = effectiveWindows(dayRulesFor(date, doc.id, data));
+      first = buildSlots({ date, slotMinutes: doc.slotMinutes, windows, booked: mine, now })[0] ?? null;
+    }
+    result.set(doc.id, first);
+  }
+  return result;
 }
 
 /** The requested start must exactly match an open slot. Nothing is ever invented. */
@@ -151,6 +181,7 @@ export async function bookAppointment(
           .returning();
         return row;
       });
+      await clearBoard();
       if (verified) await markCodeUsed(verified.codeId, now);
       if (row.patientEmail) await sendConfirmation(row.id).catch((e) => console.error("Confirmation email failed", e));
       return row;
@@ -199,6 +230,7 @@ export async function rescheduleAppointment(
       .where(and(eq(appointments.id, appt.id), eq(appointments.status, "booked")))
       .returning();
     if (!row) throw conflict("This booking is already cancelled.");
+    await clearBoard();
     return row;
   } catch (err) {
     if (pgErrorCode(err) === PG_EXCLUSION_VIOLATION) throw conflict(SLOT_TAKEN, "slot_unavailable");
@@ -218,6 +250,7 @@ export async function cancelAppointment(
     .where(and(eq(appointments.id, appt.id), eq(appointments.status, "booked")))
     .returning();
   if (!row) throw conflict("This booking is already cancelled.");
+  await clearBoard();
   return row;
 }
 
