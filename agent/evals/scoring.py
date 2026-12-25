@@ -21,6 +21,8 @@ class CaseResult:
     status: str  # "pass" | "fail" | "error"
     problems: list[str] = field(default_factory=list)
     transcript: list[dict[str, str]] = field(default_factory=list)
+    turns: int = 0
+    router_turns: int = 0  # answered by the intent router, without Gemini
 
 
 def check(expect: dict[str, Any], replies: list[dict[str, Any]], sim: SimClinicApi) -> list[str]:
@@ -74,9 +76,9 @@ def check(expect: dict[str, Any], replies: list[dict[str, Any]], sim: SimClinicA
     return problems
 
 
-async def run_case(case: dict[str, Any], llm: Any, fallbacks: list[Any], pause, faq: Any = None) -> CaseResult:
+async def run_case(case: dict[str, Any], llm: Any, fallbacks: list[Any], pause, faq: Any = None, router: Any = None) -> CaseResult:
     sim = SimClinicApi()
-    graph = build_graph(llm, sim, InMemorySaver(), now=lambda: NOW, fallback_llms=fallbacks, faq=faq)
+    graph = build_graph(llm, sim, InMemorySaver(), now=lambda: NOW, fallback_llms=fallbacks, faq=faq, router=router)
     tid = str(uuid.uuid4())
     replies, transcript = [], []
     for text in case["turns"]:
@@ -88,7 +90,8 @@ async def run_case(case: dict[str, Any], llm: Any, fallbacks: list[Any], pause, 
         await pause()
     problems = check(case["expect"], replies, sim)
     trace = await full_trace(graph, tid)
-    return CaseResult(case["id"], case["cat"], "fail" if problems else "pass", problems, trace)
+    return CaseResult(case["id"], case["cat"], "fail" if problems else "pass", problems, trace,
+                      turns=len(replies), router_turns=sum(r.get("source") == "router" for r in replies))
 
 
 async def full_trace(graph, tid: str) -> list[dict[str, Any]]:

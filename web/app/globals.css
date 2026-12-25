@@ -370,3 +370,10 @@ summary { cursor: pointer; font-weight: 700; color: var(--accent); }
   .theme-toggle { width: 40px; padding: 0; justify-content: center; }
   .theme-toggle span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 }
+
+/* Voice: mic button in the chat */
+.mic { width: 52px; padding: 0; flex: none; background: var(--paper); color: var(--accent); border: 2px solid var(--accent); box-shadow: 0 4px 0 var(--accent); }
+.mic:hover:not(:disabled) { background-color: color-mix(in srgb, var(--accent) 10%, var(--paper)); }
+.mic.listening { background: var(--saffron); color: var(--on-saffron); border-color: var(--saffron-edge); box-shadow: 0 4px 0 var(--saffron-edge); animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse { 50% { box-shadow: 0 4px 0 var(--saffron-edge), 0 0 0 6px color-mix(in srgb, var(--saffron) 35%, transparent); } }
+@media (prefers-reduced-motion: reduce) { .mic.listening { animation: none; } }

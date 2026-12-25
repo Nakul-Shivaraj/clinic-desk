@@ -32,7 +32,7 @@ async def test_emergency_never_reaches_the_ai(api):
     llm = FakeLLM([])  # would fail if called
     say = make(llm, api)
     r = await say("My dad has chest pain and can't breathe")
-    assert r == {"reply": EMERGENCY_REPLY, "kind": "safety", "quick_replies": []}
+    assert {k: r[k] for k in ("reply", "kind", "quick_replies")} == {"reply": EMERGENCY_REPLY, "kind": "safety", "quick_replies": []}
     assert llm.calls == 0
 
 
@@ -132,7 +132,7 @@ async def test_medical_advice_is_replaced(api):
 
 async def test_ai_errors_give_a_friendly_reply(api):
     r = await make(FakeLLM([RuntimeError("429 quota")]), api)("hi")
-    assert r == {"reply": BUSY_REPLY, "kind": "error", "quick_replies": []}
+    assert {k: r[k] for k in ("reply", "kind", "quick_replies")} == {"reply": BUSY_REPLY, "kind": "error", "quick_replies": []}
 
 
 async def test_safety_check_also_clears_a_pending_booking(api):
@@ -159,7 +159,7 @@ async def test_falls_back_to_second_model_when_first_is_busy(api):
     backup = FakeLLM(["Hello! How can I help?"])
     graph = build_graph(busy, api, InMemorySaver(), now=lambda: NOW, fallback_llms=[slow, backup])
     r = await chat_turn(graph, str(uuid.uuid4()), "hi")
-    assert r == {"reply": "Hello! How can I help?", "kind": "ai", "quick_replies": []}
+    assert {k: r[k] for k in ("reply", "kind", "quick_replies")} == {"reply": "Hello! How can I help?", "kind": "ai", "quick_replies": []}
     assert (busy.calls, slow.calls, backup.calls) == (1, 1, 1)
 
 

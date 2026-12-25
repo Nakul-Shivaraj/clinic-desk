@@ -25,6 +25,7 @@ from .clinic_api import ClinicApi, ClinicApiError
 from .confirm import is_clear_no, is_clear_yes
 from .dates import dates_asked, times_asked
 from .prompts import system_prompt
+from .router import answer as router_answer
 from .safety import EMERGENCY_REPLY, MEDICAL_REPLY, SELF_HARM_REPLY, check_message, looks_like_medical_advice
 from .text_utils import format_code, format_mobile, now_ist, pretty_when
 from .tools import TOOLS, WRITE_TOOLS, as_text, run_tool
@@ -73,6 +74,7 @@ class ChatState(TypedDict, total=False):
     change_failed: bool  # a book/reschedule/cancel failed during this message
     deadline: float  # wall-clock time this message must be answered by
     entered_code: str | None  # the emailed code the patient just typed
+    answered_by: str  # "router" (no AI), "ai", or "system" (safety, confirmations)
     reply_kind: ReplyKind
 
 
@@ -184,6 +186,7 @@ def build_graph(
     fallback_llms: list[BaseChatModel] | None = None,
     turn_budget_s: float = TURN_BUDGET_S,
     faq: Any = None,  # FaqSearch: answers free-text clinic questions (RAG)
+    router: Any = None,  # IntentRouter: answers simple questions without the AI
 ):
     # Free models are sometimes busy (503), slow (504) or hit daily caps (429): try the next one.
     models = [m.bind_tools(TOOLS) for m in [llm, *(fallback_llms or [])]]
@@ -194,7 +197,7 @@ def build_graph(
         text = text if isinstance(text, str) else str(text)
         turns = state.get("turns", 0) + 1
         base: dict[str, Any] = {"turns": turns, "tool_rounds": 0, "change_failed": False,
-                                "deadline": time.time() + turn_budget_s}
+                                "deadline": time.time() + turn_budget_s, "answered_by": "system"}
 
         hit = check_message(text)  # fixed check BEFORE the AI sees anything
         if hit:
@@ -227,7 +230,17 @@ def build_graph(
                 return Command(goto=END, update={**base, "pending": None, "reply_kind": "ai",
                                                  "messages": [AIMessage(NOT_DONE_REPLY)]})
             base["pending"] = None  # anything else is NOT a yes: drop it and let the AI handle the message
-        return Command(goto="agent", update=base)
+        if router is not None and (intent := router.route(text)):
+            # Simple question (hours, doctors, address, FAQ...): answer from exact data, no AI call.
+            try:
+                reply = await router_answer(intent, text, api, faq)
+            except Exception:
+                log.warning("Router answer failed; using the AI", exc_info=True)
+                reply = None
+            if reply:
+                return Command(goto=END, update={**base, "reply_kind": "ai", "answered_by": "router",
+                                                 "messages": [AIMessage(reply)]})
+        return Command(goto="agent", update={**base, "answered_by": "ai"})
 
     async def execute_node(state: ChatState) -> dict:
         reply, keep = await execute(state["pending"], api, state.get("entered_code"))
@@ -338,4 +351,5 @@ async def chat_turn(graph, thread_id: str, text: str) -> dict[str, Any]:
         "reply": last.text if hasattr(last, "text") else str(last.content),
         "kind": kind,
         "quick_replies": ["Yes", "No"] if kind == "confirm" else ["New code", "No"] if kind == "code" else [],
+        "source": state.get("answered_by", "ai"),
     }

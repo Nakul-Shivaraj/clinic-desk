@@ -22,7 +22,7 @@ Small clinics take bookings by phone. Calls get missed when the desk is busy or 
 
 ## What it does
 
-- **Patients:** book with buttons or chat, confirm with a code sent to their email, get a confirmation and a reminder the evening before, change or cancel with booking code + phone, see hours, doctors and fees, ask for a call-back.
+- **Patients:** book with buttons, chat or voice (speak to the chat and hear replies read aloud), confirm with a code sent to their email, get a confirmation and a reminder the evening before, change or cancel with booking code + phone, see hours, doctors and fees, ask for a call-back.
 - **Reception:** daily bookings, call-back list, and a warning list of bookings that clash with a doctor's leave.
 - **Doctor:** their own schedule only.
 - **Admin:** doctors, weekly hours, holidays and leave, staff logins.
@@ -49,6 +49,7 @@ All booking rules live in one place, the Next.js API. The AI can only act throug
 - **The AI can't pick a different day or time for the patient.** A code guard compares the proposal with what the patient asked for. This was added after the evals caught the AI quietly moving a booking a week later.
 - **No medical advice.** Refused by the prompt, with a code check on the AI's replies as a safety net.
 - **FAQ answers with RAG, without guessing.** Questions like parking, payment, insurance or a doctor's background are answered only from the clinic's FAQ table, found with pgvector and Gemini embeddings. If nothing matches closely enough, the chat says it doesn't know and offers a staff call-back. Admins edit FAQs on the Setup page and they are re-embedded automatically. Hours, fees and slots never come from RAG, only from exact database lookups.
+- **ML intent router saves the free AI quota.** A small scikit-learn model (TF-IDF + logistic regression) answers simple questions (hours, doctors and fees, address, FAQs, greetings) straight from exact clinic data, without calling Gemini. It only acts when confident, never on medical, booking or detail messages, and runs after the safety check. On held-out examples it picks the right answer about 95% of the time it acts (`uv run python -m app.router_eval`).
 - **Email verification.** Patients confirm a new booking with a 6-digit code sent to their email (valid 10 minutes, 5 tries, stored only as a salted hash), so nobody can book with an email that isn't theirs.
 - **Rate limits** on login, codes, booking, booking look-ups, call-backs and chat, counted in Postgres. They stop password guessing, booking-code guessing and bots burning the free AI quota.
 - **Privacy-safe error tracking.** Sentry on the web app and the agent, with phone numbers, emails, cookies, request bodies and local variables stripped before anything leaves.
@@ -73,7 +74,8 @@ uv run python -m evals.run --only medical  # one category
 |---|---|
 | Web app | Next.js (App Router), TypeScript, Drizzle ORM |
 | Database | Neon Postgres (exclusion constraint, pgvector for FAQ search, separate schema for chat memory) |
-| AI agent | Python, FastAPI, LangGraph, Gemini (free tier), uv |
+| AI agent | Python, FastAPI, LangGraph, Gemini (free tier), scikit-learn intent router, uv |
+| Voice | Browser speech recognition (Indian English) and speech synthesis, no server cost |
 | Tests | Vitest, Playwright (desktop + phone), pytest |
 | Email | Brevo (free plan): codes, confirmations, reminders by daily Vercel Cron |
 | Monitoring | Sentry (free plan), with personal data scrubbed |

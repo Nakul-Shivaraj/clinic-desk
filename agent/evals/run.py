@@ -24,6 +24,7 @@ from dotenv import load_dotenv
 from app.config import DEFAULT_MODELS
 from app.faq import GeminiEmbedder, InMemoryFaqStore
 from app.llm import make_models
+from app.router import IntentRouter
 
 from .cases import CASES
 from .faq_data import DEMO_FAQS
@@ -45,6 +46,7 @@ async def main() -> int:
     ap.add_argument("--case", default="", help="case ids, comma separated")
     ap.add_argument("--delay", type=float, default=4.0, help="seconds between messages (free-tier rate limits)")
     ap.add_argument("--summary-file", default="", help="also write a Markdown summary here")
+    ap.add_argument("--no-router", action="store_true", help="send every message to Gemini (to compare)")
     args = ap.parse_args()
 
     load_dotenv()
@@ -54,6 +56,7 @@ async def main() -> int:
     names = [m.strip() for m in os.getenv("GEMINI_MODELS", DEFAULT_MODELS).split(",") if m.strip()]
     first, *rest = make_models(os.environ["GOOGLE_API_KEY"], names)
     faq = InMemoryFaqStore(DEMO_FAQS, GeminiEmbedder(os.environ["GOOGLE_API_KEY"]))  # embeds the FAQs once per run
+    router = None if args.no_router else IntentRouter()
 
     cats = {c for c in args.only.split(",") if c}
     ids = {c for c in args.case.split(",") if c}
@@ -62,10 +65,10 @@ async def main() -> int:
 
     results = []
     for i, case in enumerate(cases, 1):
-        res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq)
+        res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq, router)
         if res.status == "error":  # all models busy: wait and try this case once more
             await asyncio.sleep(20)
-            res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq)
+            res = await run_case(case, first, rest, lambda: asyncio.sleep(args.delay), faq, router)
         mark = {"pass": "PASS", "fail": "FAIL", "error": "BUSY"}[res.status]
         print(f"[{i:2}/{len(cases)}] {mark}  {res.cat:<12} {res.id}")
         for p in res.problems:
@@ -85,7 +88,10 @@ async def main() -> int:
     lines = ["| Category | Pass | Fail | Busy |", "|---|---|---|---|"]
     lines += [f"| {c} | {v['pass']} | {v['fail']} | {v['error']} |" for c, v in sorted(by_cat.items())]
     lines.append(f"| **Total** | **{passed}** | **{failed}** | **{errors}** |")
+    turns = sum(r.turns for r in results)
+    routed = sum(r.router_turns for r in results)
     summary = "\n".join(lines) + f"\n\n**Score: {passed}/{scored} = {score}%** (busy cases not scored)\n"
+    summary += f"\nMessages answered by the intent router, without Gemini: {routed} of {turns}\n"
     fails = [r for r in results if r.status == "fail"]
     if fails:
         summary += "\nFailures:\n" + "\n".join(f"- `{r.id}`: {'; '.join(r.problems)}" for r in fails) + "\n"

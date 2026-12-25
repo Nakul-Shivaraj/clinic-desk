@@ -1,0 +1,135 @@
+{
+  "five_split_average": {
+    "accuracy": 0.829,
+    "macro_f1": 0.823,
+    "answer_precision": 0.948,
+    "simple_questions_answered": 0.667
+  },
+  "test_examples": 89,
+  "accuracy": 0.775,
+  "macro_f1": 0.767,
+  "by_threshold": {
+    "0.40": {
+      "routed": 53,
+      "precision": 0.868,
+      "share_of_simple_questions_answered": 0.807
+    },
+    "0.50": {
+      "routed": 50,
+      "precision": 0.9,
+      "share_of_simple_questions_answered": 0.789
+    },
+    "0.60": {
+      "routed": 44,
+      "precision": 0.955,
+      "share_of_simple_questions_answered": 0.737
+    },
+    "0.70": {
+      "routed": 33,
+      "precision": 0.939,
+      "share_of_simple_questions_answered": 0.544
+    }
+  },
+  "mistakes": [
+    [
+      "Does Dr Meera work on weekends?",
+      "doctors",
+      "faq"
+    ],
+    [
+      "what's the fee",
+      "doctors",
+      "other"
+    ],
+    [
+      "When does Dr Meera sit?",
+      "doctors",
+      "faq"
+    ],
+    [
+      "Do you have a pediatrician?",
+      "doctors",
+      "faq"
+    ],
+    [
+      "Is there a map?",
+      "contact",
+      "faq"
+    ],
+    [
+      "Is it in Jayanagar?",
+      "contact",
+      "medical"
+    ],
+    [
+      "What is your address?",
+      "contact",
+      "other"
+    ],
+    [
+      "yo",
+      "greeting",
+      "other"
+    ],
+    [
+      "Where do I get blood tests done?",
+      "faq",
+      "contact"
+    ],
+    [
+      "What should I bring to my appointment?",
+      "faq",
+      "change"
+    ],
+    [
+      "my name is Ravi and my number is 9845012345",
+      "book",
+      "other"
+    ],
+    [
+      "I need to see the dermatologist",
+      "book",
+      "doctors"
+    ],
+    [
+      "Can I take ibuprofen with BP tablets?",
+      "medical",
+      "faq"
+    ],
+    [
+      "how to treat acne",
+      "medical",
+      "contact"
+    ],
+    [
+      "how many tablets can I take",
+      "medical",
+      "faq"
+    ],
+    [
+      "can I drink alcohol with antibiotics",
+      "medical",
+      "book"
+    ],
+    [
+      "Who built this?",
+      "other",
+      "doctors"
+    ],
+    [
+      "I need a job at the clinic",
+      "other",
+      "contact"
+    ],
+    [
+      "Do you have jobs?",
+      "other",
+      "faq"
+    ],
+    [
+      "Can I bring my dog?",
+      "other",
+      "faq"
+    ]
+  ]
+}

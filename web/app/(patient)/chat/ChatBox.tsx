@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { callApi } from "@/lib/client-api";
+import { canSpeak, makeRecognition, speak, stopSpeaking } from "@/lib/voice";
 
 type Msg = { from: "you" | "clinic"; text: string; kind?: string };
 type Reply = { reply: string; kind: string; quick_replies: string[] };
@@ -29,6 +30,54 @@ export function ChatBox() {
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Voice: speak into the mic, and hear replies read aloud (browser features, no server).
+  const [micSupported, setMicSupported] = useState(false);
+  const [speechSupported, setSpeechSupported] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [readAloud, setReadAloud] = useState(false);
+  const recognition = useRef<ReturnType<typeof makeRecognition>>(null);
+
+  useEffect(() => {
+    setMicSupported(makeRecognition() !== null);
+    setSpeechSupported(canSpeak());
+    try {
+      setReadAloud(localStorage.getItem("clinic-read-aloud") === "on");
+    } catch {}
+    return () => stopSpeaking();
+  }, []);
+
+  function toggleReadAloud() {
+    const next = !readAloud;
+    setReadAloud(next);
+    if (!next) stopSpeaking();
+    try {
+      localStorage.setItem("clinic-read-aloud", next ? "on" : "off");
+    } catch {}
+  }
+
+  function toggleMic() {
+    if (listening) {
+      recognition.current?.stop();
+      return;
+    }
+    const r = makeRecognition();
+    if (!r) return;
+    recognition.current = r;
+    stopSpeaking();
+    setError(null);
+    r.onresult = (e) => {
+      const result = e.results[e.results.length - 1];
+      const text = result[0].transcript;
+      setInput(text);
+      if (result.isFinal) send(text, true); // spoken message: the reply is read aloud too
+    };
+    r.onerror = (e) => {
+      setError(e.error === "not-allowed" ? "Please allow the microphone to talk to the chat." : "Sorry, I couldn’t hear that. Please try again or type.");
+    };
+    r.onend = () => setListening(false);
+    setListening(true);
+    r.start();
+  }
   const endRef = useRef<HTMLDivElement>(null);
 
   // Restore this tab's chat (survives a page refresh)
@@ -66,9 +115,10 @@ export function ChatBox() {
     };
   }, [status]);
 
-  async function send(text: string) {
+  async function send(text: string, spoken = false) {
     const clean = text.trim();
     if (!clean || !threadId || busy) return;
+    stopSpeaking();
     setError(null);
     setBusy(true);
     setQuick([]);
@@ -79,6 +129,7 @@ export function ChatBox() {
     if (r.ok) {
       setMessages((m) => [...m, { from: "clinic", text: r.data.reply, kind: r.data.kind }]);
       setQuick(r.data.quick_replies ?? []);
+      if (spoken || readAloud) speak(r.data.reply);
       return;
     }
     // Not answered: put the message back in the box so they can send it again
@@ -149,9 +200,35 @@ export function ChatBox() {
           placeholder={status === "ready" ? "Type your message" : "Chat is waking up…"}
           disabled={status !== "ready"}
         />
+        {micSupported && (
+          <button
+            type="button"
+            className={listening ? "mic listening" : "mic"}
+            onClick={toggleMic}
+            disabled={status !== "ready" || busy}
+            aria-pressed={listening}
+            aria-label={listening ? "Stop listening" : "Talk instead of typing"}
+          >
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" />
+            </svg>
+          </button>
+        )}
         <button type="submit" disabled={status !== "ready" || busy || !input.trim()}>Send</button>
       </form>
-      <button type="button" className="quiet new-chat" onClick={newChat}>Start a new chat</button>
+      {listening && <p className="hint" role="status" style={{ margin: 0 }}>Listening… speak now (Indian English).</p>}
+      <div className="form-actions" style={{ marginTop: 0 }}>
+        <button type="button" className="quiet new-chat" onClick={newChat}>Start a new chat</button>
+        {speechSupported && (
+          <button type="button" className="quiet" onClick={toggleReadAloud} aria-pressed={readAloud}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 9v6h4l5 4V5L8 9H4z" />{readAloud && <path d="M16 9a4 4 0 0 1 0 6M18.5 6.5a8 8 0 0 1 0 11" />}
+            </svg>
+            Read replies aloud
+          </button>
+        )}
+      </div>
+      {micSupported && <p className="hint" style={{ margin: 0 }}>Voice uses your browser’s speech service, so avoid saying anything private.</p>}
     </div>
   );
 }

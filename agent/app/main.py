@@ -17,6 +17,7 @@ from .graph import build_graph, chat_turn
 from .llm import make_models
 from .memory import postgres_checkpointer
 from .monitoring import init_sentry
+from .router import IntentRouter
 
 settings = load_settings()
 init_sentry()  # error tracking, only if SENTRY_DSN is set
@@ -42,7 +43,8 @@ async def lifespan(app: FastAPI):
 
     warm = asyncio.create_task(warm_up())
     async with postgres_checkpointer(settings.database_url) as saver:
-        app.state.graph = build_graph(first, api, saver, fallback_llms=rest, faq=faq)
+        router = IntentRouter()  # trains in about a second
+        app.state.graph = build_graph(first, api, saver, fallback_llms=rest, faq=faq, router=router)
         try:
             yield
         finally:
